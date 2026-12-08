@@ -64,6 +64,7 @@ class ChatBot:
                 "name": "show_table_selection",
                 "description": "Hiện giao diện chọn bàn khi khách muốn chọn bàn nhưng chưa nói số bàn.",
                 "parameters": {
+                    "type": "object",
                     "properties": {},
                     "required": [],
                     "additionalProperties": False
