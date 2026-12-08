@@ -180,6 +180,10 @@ app.post("/api/chatbot/sessions", async (_req, res) => {
         res.status(503).json({ success: false, message: "Chưa thể kết nối trợ lý. Vui lòng thử lại." });
     }
 });
+app.post("/api/chatbot/kiosk/sessions", async (_req, res) => {
+    try { res.status(201).json({ success: true, ...await chatbotBridge.createKioskSession() }); }
+    catch (error) { console.error("Không thể tạo phiên chatbot kiosk:", error); res.status(503).json({ success: false, message: "Không thể khởi tạo chatbot tại quầy." }); }
+});
 
 app.post("/api/chatbot/sessions/:sessionId/messages", async (req, res) => {
     try {
@@ -249,15 +253,6 @@ app.post("/api/chatbot/sessions/:sessionId/cart/actions", async (req, res) => {
     try { res.json({ success: true, cart: await chatbotBridge.mutateSessionCart(req.params.sessionId, req.body, req.get("X-Chat-Session-Token")) }); }
     catch (error) { res.status(error.status || 503).json({ success: false, message: "Không thể cập nhật giỏ hàng." }); }
 });
-app.post("/api/chatbot/sessions/:sessionId/pair-code", async (req, res) => {
-    try {
-        const result = await chatbotBridge.createTerminalPairCode(req.params.sessionId, req.get("X-Chat-Session-Token"));
-        res.status(201).json({ success: true, ...result });
-    } catch (error) {
-        res.status(error.status || 503).json({ success: false, message: "Không tạo được mã ghép Raspberry Pi." });
-    }
-});
-
 app.post("/api/chatbot/sessions/:sessionId/cancel-audio", async (req, res) => {
     try {
         const result = await chatbotBridge.cancelSessionAudio(req.params.sessionId, req.get("X-Chat-Session-Token"));
@@ -303,6 +298,25 @@ app.post("/api/chatbot/bridge/heartbeat", async (req, res) => {
         res.status(error.status || 503).json({ success: false, message: "Chatbot bridge unavailable." });
     }
 });
+app.get("/api/chatbot/bridge/kiosk/session", async (req, res) => {
+    try { chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key")); res.json({ success: true, ...await chatbotBridge.getKioskSession() }); }
+    catch (error) { res.status(error.status || 503).json({ success: false, message: "Kiosk session unavailable." }); }
+});
+app.post("/api/chatbot/bridge/kiosk/sessions/:sessionId/turns", async (req, res) => {
+    try {
+        chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key"));
+        const result = req.body?.answer === undefined
+            ? await chatbotBridge.beginTerminalTurn(req.params.sessionId, req.body?.requestId, req.body?.text)
+            : await chatbotBridge.completeTerminalTurn(req.params.sessionId, req.body?.requestId, req.body?.answer, req.body?.actions);
+        res.json({ success: true, ...result });
+    } catch (error) { res.status(error.status || 503).json({ success: false, message: "Kiosk turn unavailable." }); }
+});
+app.post("/api/chatbot/bridge/kiosk/sessions/:sessionId/turns/:requestId/speech-done", async (req, res) => {
+    try {
+        chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key"));
+        res.json({ success: true, ...await chatbotBridge.finishTerminalSpeech(req.params.sessionId, req.params.requestId) });
+    } catch (error) { res.status(error.status || 503).json({ success: false, message: "Kiosk speech status unavailable." }); }
+});
 
 app.get("/api/chatbot/bridge/sessions/:sessionId/cart", async (req, res) => {
     try { chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key")); res.json({ success: true, cart: await chatbotBridge.getSessionCart(req.params.sessionId) }); }
@@ -311,14 +325,6 @@ app.get("/api/chatbot/bridge/sessions/:sessionId/cart", async (req, res) => {
 app.post("/api/chatbot/bridge/sessions/:sessionId/cart/actions", async (req, res) => {
     try { chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key")); res.json({ success: true, cart: await chatbotBridge.mutateSessionCart(req.params.sessionId, req.body) }); }
     catch (error) { res.status(error.status || 503).json({ success: false, message: "Session cart unavailable." }); }
-});
-app.post("/api/chatbot/bridge/pair-terminal", async (req, res) => {
-    try {
-        chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key"));
-        res.json({ success: true, ...await chatbotBridge.consumeTerminalPairCode(req.body?.code) });
-    } catch (error) {
-        res.status(error.status || 503).json({ success: false, message: "Terminal pairing failed." });
-    }
 });
 
 app.post("/api/chatbot/bridge/messages/:requestId/complete", async (req, res) => {

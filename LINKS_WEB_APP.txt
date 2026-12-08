@@ -3,6 +3,12 @@
 Cửa hàng
 https://loathongbaochuyenkhoan-aaab1.web.app/shop/
 
+Web Order tích hợp chatbot (dùng trên điện thoại)
+https://loathongbaochuyenkhoan-aaab1.web.app/integrated_order_chatbot/
+
+Màn hình kiosk tại quầy (đồng bộ cuộc hội thoại với terminal Raspberry Pi)
+https://loathongbaochuyenkhoan-aaab1.web.app/integrated_order_chatbot/?kiosk=1
+
 Đăng nhập quản trị
 https://loathongbaochuyenkhoan-aaab1.web.app/admin/login
 

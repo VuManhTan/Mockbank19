@@ -30,13 +30,6 @@ class OrderManager:
         self.active_request_id = ""
         self.active_operation_id = ""
 
-    def bind_shared_session(self, session_id):
-        self.shared_session_id = str(session_id or "")
-        self.cart = {}
-        self.table_id = None
-        self.pending_order = None
-        self._shared_cart()
-
     def _shared_cart(self):
         if not self.shared_session_id:
             return None

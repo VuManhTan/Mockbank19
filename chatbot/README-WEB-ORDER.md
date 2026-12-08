@@ -1,6 +1,6 @@
 # MockBank Web Order chatbot bridge
 
-The integrated Web Order uses the existing chatbot in this directory: `main.py`, `ai/chatbot.py`, `ai/prompt.py`, `firebase/order_manager.py`, and `audio/microphone.py`. Each browser chat session gets its own `ChatBot` and `OrderManager` instance so conversation history and cart state do not cross between customers. The local wake-word assistant can pair with one browser order session; after pairing, terminal order tools and the Web Order UI use the same Firestore cart and table. Conversation histories remain separate per device.
+The integrated Web Order uses the existing chatbot in this directory: `main.py`, `ai/chatbot.py`, `ai/prompt.py`, `firebase/order_manager.py`, and `audio/microphone.py`. Customer phones get isolated `ChatBot` and `OrderManager` sessions. The fixed counter kiosk and local wake-word assistant share one kiosk session, ChatBot instance, conversation history, and cart.
 
 ## Configuration
 
@@ -14,6 +14,6 @@ The Web Order browser captures a short WAV clip. The Pi uses `Microphone.transcr
 
 The local wake-word assistant in `main.py` keeps its original `audio.speaker.Speaker` path and does not wait on the Web bridge for its prompts. Local playback and Speaker Worker playback share `/tmp/mockbank-audio-device.lock` (`flock`) so they do not use the Pi output device at the same time.
 
-## Pair the local terminal with a browser order
+## Counter kiosk
 
-Open the Web Order chatbot and choose **Ghép giỏ hàng với Hina trên Pi**. Within three minutes, wake local Hina and say **“ghép mã”** followed by the six digits displayed in the browser. The code is single use and associates only that browser chat session with the terminal order tools. The browser cart refreshes from Firestore while the page is open.
+Open `https://<web-order-host>/integrated_order_chatbot/?kiosk=1` on the fixed counter screen. That page creates the active kiosk session automatically. The Pi terminal uses the same session and conversation; the kiosk updates its transcript, UI actions, and cart while the chatbot overlay is open or closed. Customer phones without `?kiosk=1` stay isolated.

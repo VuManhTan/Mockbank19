@@ -1,7 +1,7 @@
 import base64
-import re
 import time
 import threading
+import uuid
 from collections import OrderedDict
 
 from ai.chatbot import ChatBot
@@ -25,7 +25,7 @@ web_sessions_lock = threading.Lock()
 cloud_bridge = None
 
 
-def get_web_chat(session_id):
+def get_web_chat_state(session_id):
     now = time.time()
     with web_sessions_lock:
         for old_id, state in list(web_sessions.items()):
@@ -33,22 +33,31 @@ def get_web_chat(session_id):
                 web_sessions.pop(old_id, None)
         state = web_sessions.pop(session_id, None)
         if state is None:
-            state = {"chatbot": ChatBot(OrderManager(shared_session_id=session_id, defer_checkout=True)), "last_seen": now}
+            state = {
+                "chatbot": ChatBot(OrderManager(shared_session_id=session_id, defer_checkout=True)),
+                "lock": threading.RLock(),
+                "last_seen": now
+            }
         state["last_seen"] = now
         web_sessions[session_id] = state
         while len(web_sessions) > 100:
             web_sessions.popitem(last=False)
-        return state["chatbot"]
+        return state
+
+
+def get_web_chat(session_id):
+    return get_web_chat_state(session_id)["chatbot"]
 
 
 def handle_web_chat(message):
-    chatbot = get_web_chat(str(message.get("sessionId", "")))
-    chatbot.observe_ui_action_results(message.get("actionContext", []))
-    answer = chatbot.ask(
-        str(message.get("text", "")),
-        request_id=message.get("requestId")
-    )
-    return {"answer": answer, "action": chatbot.last_action, "actions": chatbot.last_ui_actions}
+    state = get_web_chat_state(str(message.get("sessionId", "")))
+    with state["lock"]:
+        chatbot = state["chatbot"]
+        print("[WEB USER]:", message.get("text", ""), flush=True)
+        chatbot.observe_ui_action_results(message.get("actionContext", []))
+        answer = chatbot.ask(str(message.get("text", "")), request_id=message.get("requestId"))
+        print("[HINA WEB]:", answer, flush=True)
+        return {"answer": answer, "action": chatbot.last_action, "actions": chatbot.last_ui_actions}
 
 
 def handle_web_audio(message):
@@ -71,8 +80,11 @@ def main():
     print("       IOT AI VOICE CHATBOT")
     print("================================")
 
-    order_manager = OrderManager()
-    chatbot = ChatBot(order_manager)
+    local_order_manager = OrderManager()
+    local_chatbot = ChatBot(local_order_manager)
+    order_manager = local_order_manager
+    chatbot = local_chatbot
+    active_kiosk_session = None
     microphone = Microphone()
     cloud_bridge = CloudChatBridge(handle_web_chat, handle_web_audio)
     threading.Thread(target=cloud_bridge.run, name="mockbank-chat-bridge", daemon=True).start()
@@ -124,7 +136,8 @@ def main():
                         "Tôi sẽ ngủ nhé. Khi cần, hãy gọi Hey Hina!"
                     )
 
-                    chatbot.reset()
+                    if not active_kiosk_session:
+                        local_chatbot.reset()
 
                     break
 
@@ -146,23 +159,6 @@ def main():
 
                 normalized_question = question.lower().strip()
 
-                pairing_text = OrderManager.normalize(question)
-                pair_match = re.search(
-                    r"\b(?:ghep|ket noi)\s+(?:ma\s+)?(\d{6})\b",
-                    pairing_text
-                )
-                if pair_match:
-                    try:
-                        paired_session = cloud_bridge.pair_terminal(pair_match.group(1))
-                        order_manager.bind_shared_session(paired_session)
-                        chatbot.reset()
-                        print("[PAIR] Terminal đã ghép với phiên Web Order.")
-                        speaker.speak("Đã kết nối với giỏ hàng Web Order.")
-                    except Exception as error:
-                        print("[PAIR ERROR]", error)
-                        speaker.speak("Mã ghép không hợp lệ hoặc đã hết hạn. Hãy tạo mã mới trên Web Order.")
-                    continue
-
                 # Người dùng muốn kết thúc
                 if any(command in normalized_question for command in EXIT_COMMANDS):
 
@@ -172,15 +168,54 @@ def main():
                         "Tạm biệt! Khi cần, hãy gọi Hey Hina nhé."
                     )
 
-                    chatbot.reset()
+                    if not active_kiosk_session:
+                        local_chatbot.reset()
 
                     break
 
-                # Gửi câu hỏi đến AI
-                answer = chatbot.ask(question)
+                # The fixed counter kiosk and Pi terminal share one ChatBot,
+                # conversation history and OrderManager. Customer phones use
+                # their own isolated session.
+                kiosk_session = ""
+                terminal_request_id = None
+                try:
+                    kiosk_session = cloud_bridge.get_kiosk_session()
+                except Exception as error:
+                    print("[KIOSK SYNC] Chưa đọc được phiên kiosk:", error)
+
+                if kiosk_session:
+                    state = get_web_chat_state(kiosk_session)
+                    chatbot = state["chatbot"]
+                    order_manager = chatbot.order_manager
+                    active_kiosk_session = kiosk_session
+                    terminal_request_id = f"terminal_{uuid.uuid4().hex}"
+                    try:
+                        cloud_bridge.begin_kiosk_turn(kiosk_session, terminal_request_id, question)
+                    except Exception as error:
+                        print("[KIOSK SYNC] Không ghi được lượt thoại lên kiosk:", error)
+                        continue
+                    with state["lock"]:
+                        answer = chatbot.ask(question, request_id=terminal_request_id)
+                        terminal_actions = list(chatbot.last_ui_actions)
+                        try:
+                            cloud_bridge.complete_kiosk_turn(kiosk_session, terminal_request_id, answer, terminal_actions)
+                        except Exception as error:
+                            print("[KIOSK SYNC] Không hoàn tất được lượt thoại trên kiosk:", error)
+                else:
+                    if active_kiosk_session:
+                        print("[KIOSK SYNC] Không có kiosk đang hoạt động; quay về phiên local.")
+                        active_kiosk_session = None
+                    chatbot = local_chatbot
+                    order_manager = local_order_manager
+                    answer = chatbot.ask(question)
 
                 print("\n[HINA]:", answer)
                 speaker.speak(answer)
+                if kiosk_session and terminal_request_id:
+                    try:
+                        cloud_bridge.finish_kiosk_speech(kiosk_session, terminal_request_id)
+                    except Exception as error:
+                        print("[KIOSK SYNC] Không cập nhật được trạng thái loa:", error)
 
                 # Kiểm tra xem người dùng có yêu cầu thanh toán không.
                 if chatbot.last_action:

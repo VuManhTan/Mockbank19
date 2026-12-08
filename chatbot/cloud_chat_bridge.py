@@ -85,12 +85,27 @@ class CloudChatBridge:
                 print(f"[Chat bridge] Heartbeat thất bại: {error}", flush=True)
             time.sleep(8)
 
-    def pair_terminal(self, code):
-        result = self._request("/api/chatbot/bridge/pair-terminal", {"code": str(code)})
-        session_id = str(result.get("sessionId") or "")
-        if not result.get("success") or not session_id:
-            raise RuntimeError(result.get("message") or "Mã ghép hết hạn hoặc không hợp lệ.")
-        return session_id
+    def get_kiosk_session(self):
+        result = self._request("/api/chatbot/bridge/kiosk/session")
+        return str((result or {}).get("sessionId") or "")
+
+    def begin_kiosk_turn(self, session_id, request_id, text):
+        return self._request(
+            f"/api/chatbot/bridge/kiosk/sessions/{session_id}/turns",
+            {"requestId": request_id, "text": text}
+        )
+
+    def complete_kiosk_turn(self, session_id, request_id, answer, actions):
+        return self._request(
+            f"/api/chatbot/bridge/kiosk/sessions/{session_id}/turns",
+            {"requestId": request_id, "answer": answer, "actions": actions}
+        )
+
+    def finish_kiosk_speech(self, session_id, request_id):
+        return self._request(
+            f"/api/chatbot/bridge/kiosk/sessions/{session_id}/turns/{request_id}/speech-done",
+            {}
+        )
 
     def speak_and_wait(self, text, on_speaking=None):
         result = self._request("/api/chatbot/bridge/speaker-jobs", {"text": text})

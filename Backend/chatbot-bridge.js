@@ -4,7 +4,7 @@ const { db } = require("./firebase");
 const sessions = db.collection("chatbotSessions");
 const requests = db.collection("chatbotRequests");
 const heartbeats = db.collection("workerHeartbeats");
-const pairingCodes = db.collection("chatbotPairingCodes");
+const settings = db.collection("appSettings");
 const SESSION_TTL_MS = 4 * 60 * 60 * 1000;
 const REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_TEXT_LENGTH = 1500;
@@ -120,6 +120,51 @@ async function createSession() {
     return { sessionId, sessionToken, expiresAt: new Date(now + SESSION_TTL_MS).toISOString(), availability };
 }
 
+async function createKioskSession() {
+    const created = await createSession();
+    await settings.doc("integratedChatbotKiosk").set({ sessionId: created.sessionId, updatedAt: new Date().toISOString() });
+    return { ...created, channel: "KIOSK" };
+}
+
+async function getKioskSession() {
+    const active = await settings.doc("integratedChatbotKiosk").get();
+    if (!active.exists) return null;
+    const session = await sessions.doc(String(active.get("sessionId") || "")).get();
+    if (!session.exists || session.get("status") !== "ACTIVE" || Date.parse(session.get("expiresAt") || "") <= Date.now()) return null;
+    return { sessionId: session.id };
+}
+
+async function beginTerminalTurn(sessionId, requestId, text) {
+    const session = await sessions.doc(String(sessionId || "")).get();
+    if (!session.exists || session.get("status") !== "ACTIVE" || Date.parse(session.get("expiresAt") || "") <= Date.now()) throw Object.assign(new Error("CHAT_SESSION_INVALID"), { status: 401 });
+    if (typeof requestId !== "string" || !/^[a-zA-Z0-9_-]{12,80}$/.test(requestId)) throw Object.assign(new Error("CHAT_REQUEST_ID_INVALID"), { status: 400 });
+    const cleanText = String(text || "").trim().slice(0, MAX_TEXT_LENGTH);
+    if (!cleanText) throw Object.assign(new Error("CHAT_MESSAGE_INVALID"), { status: 400 });
+    const now = new Date().toISOString();
+    await requests.doc(requestId).create({ sessionId, kind: "TERMINAL", source: "PI_TERMINAL", text: cleanText, transcript: cleanText, answer: null, actions: [], speak: false, status: "PROCESSING", createdAt: now, updatedAt: now, cartOperationIds: [] });
+    return { requestId };
+}
+
+async function completeTerminalTurn(sessionId, requestId, answer, actions) {
+    const ref = requests.doc(String(requestId || ""));
+    await db.runTransaction(async tx => {
+        const snap = await tx.get(ref);
+        if (!snap.exists || snap.get("sessionId") !== sessionId || snap.get("source") !== "PI_TERMINAL" || snap.get("status") !== "PROCESSING") throw Object.assign(new Error("TERMINAL_TURN_INVALID"), { status: 404 });
+        tx.update(ref, { status: "DONE", answer: String(answer || "").slice(0, 6000), actions: sanitizeUiActions(actions), speakerStatus: "SPEAKING", speakerUpdatedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    });
+    return { success: true };
+}
+
+async function finishTerminalSpeech(sessionId, requestId) {
+    const ref = requests.doc(String(requestId || ""));
+    await db.runTransaction(async tx => {
+        const snap = await tx.get(ref);
+        if (!snap.exists || snap.get("sessionId") !== sessionId || snap.get("source") !== "PI_TERMINAL") return;
+        tx.update(ref, { speakerStatus: "DONE", speakerUpdatedAt: new Date().toISOString() });
+    });
+    return { success: true };
+}
+
 async function getSessionCart(sessionId, token) {
     const snapshot = token ? await authorizeSession(sessionId, token) : await sessions.doc(sessionId).get();
     if (!snapshot?.exists) { const error = new Error("CHAT_SESSION_INVALID"); error.status = 401; throw error; }
@@ -128,35 +173,6 @@ async function getSessionCart(sessionId, token) {
     return { items: Array.isArray(data.cartItems) ? data.cartItems : [], tableId: data.tableId || null, version: Number(data.cartVersion || 0) };
 }
 
-async function createTerminalPairCode(sessionId, token) {
-    const session = await authorizeSession(sessionId, token);
-    if (!session) { const error = new Error("CHAT_SESSION_INVALID"); error.status = 401; throw error; }
-    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
-    const expiresAt = new Date(Date.now() + 3 * 60 * 1000).toISOString();
-    await pairingCodes.doc(hash(code)).create({ sessionId, status: "PENDING", createdAt: new Date().toISOString(), expiresAt });
-    return { code, expiresAt };
-}
-
-async function consumeTerminalPairCode(code) {
-    const value = String(code || "").trim();
-    if (!/^\d{6}$/.test(value)) { const error = new Error("PAIR_CODE_INVALID"); error.status = 400; throw error; }
-    const ref = pairingCodes.doc(hash(value));
-    return db.runTransaction(async tx => {
-        const codeSnapshot = await tx.get(ref);
-        if (!codeSnapshot.exists || codeSnapshot.get("status") !== "PENDING" || Date.parse(codeSnapshot.get("expiresAt") || "") <= Date.now()) {
-            const error = new Error("PAIR_CODE_EXPIRED"); error.status = 404; throw error;
-        }
-        const sessionId = codeSnapshot.get("sessionId");
-        const sessionRef = sessions.doc(sessionId);
-        const sessionSnapshot = await tx.get(sessionRef);
-        if (!sessionSnapshot.exists || sessionSnapshot.get("status") !== "ACTIVE" || Date.parse(sessionSnapshot.get("expiresAt") || "") <= Date.now()) {
-            const error = new Error("CHAT_SESSION_INVALID"); error.status = 404; throw error;
-        }
-        tx.update(ref, { status: "USED", usedAt: new Date().toISOString() });
-        tx.update(sessionRef, { terminalPairedAt: new Date().toISOString() });
-        return { sessionId };
-    });
-}
 
 async function mutateSessionCart(sessionId, action, token) {
     if (token && !(await authorizeSession(sessionId, token))) { const error = new Error("CHAT_SESSION_INVALID"); error.status = 401; throw error; }
@@ -239,14 +255,15 @@ async function enqueueMessage(sessionId, sessionToken, requestId, text, speak = 
         throw error;
     }
 
-    const sessionRequests = await requests.where("sessionId", "==", sessionId).limit(30).get();
-    if (sessionRequests.size >= MAX_REQUESTS_PER_SESSION && !sessionRequests.docs.some(doc => doc.id === requestId)) {
+    const sessionRequests = await requests.where("sessionId", "==", sessionId).limit(100).get();
+    const customerRequests = sessionRequests.docs.filter(doc => doc.get("source") !== "PI_TERMINAL");
+    if (customerRequests.length >= MAX_REQUESTS_PER_SESSION && !customerRequests.some(doc => doc.id === requestId)) {
         const error = new Error("CHAT_SESSION_LIMIT");
         error.status = 429;
         throw error;
     }
     const ref = requests.doc(requestId);
-    const pendingCount = sessionRequests.docs.filter(doc => ["PENDING", "PROCESSING"].includes(doc.get("status"))).length;
+    const pendingCount = customerRequests.filter(doc => ["PENDING", "PROCESSING"].includes(doc.get("status"))).length;
     if (pendingCount >= MAX_PENDING_PER_SESSION && !sessionRequests.docs.some(doc => doc.id === requestId)) {
         const error = new Error("CHAT_QUEUE_FULL");
         error.status = 429;
@@ -310,13 +327,14 @@ async function enqueueAudio(sessionId, sessionToken, requestId, audio, speak = t
         error.status = 400;
         throw error;
     }
-    const sessionRequests = await requests.where("sessionId", "==", sessionId).limit(30).get();
-    if (sessionRequests.size >= MAX_REQUESTS_PER_SESSION) {
+    const sessionRequests = await requests.where("sessionId", "==", sessionId).limit(100).get();
+    const customerRequests = sessionRequests.docs.filter(doc => doc.get("source") !== "PI_TERMINAL");
+    if (customerRequests.length >= MAX_REQUESTS_PER_SESSION) {
         const error = new Error("CHAT_SESSION_LIMIT");
         error.status = 429;
         throw error;
     }
-    const pendingCount = sessionRequests.docs.filter(doc => ["PENDING", "PROCESSING"].includes(doc.get("status"))).length;
+    const pendingCount = customerRequests.filter(doc => ["PENDING", "PROCESSING"].includes(doc.get("status"))).length;
     if (pendingCount >= MAX_PENDING_PER_SESSION) {
         const error = new Error("CHAT_QUEUE_FULL");
         error.status = 429;
@@ -575,9 +593,12 @@ async function getSpeakerJob(jobId) {
 
 module.exports = {
     createSession,
+    createKioskSession,
+    getKioskSession,
+    beginTerminalTurn,
+    completeTerminalTurn,
+    finishTerminalSpeech,
     getSessionCart,
-    createTerminalPairCode,
-    consumeTerminalPairCode,
     mutateSessionCart,
     recordChatbotHeartbeat,
     enqueueMessage,

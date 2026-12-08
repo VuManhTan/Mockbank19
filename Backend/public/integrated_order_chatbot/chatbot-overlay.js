@@ -4,7 +4,6 @@
   const closeButton = document.querySelector('#assistant-close');
   const minimizeButton = document.querySelector('#assistant-minimize');
   const soundButton = document.querySelector('#assistant-sound');
-  const pairTerminalButton = document.querySelector('#assistant-pair-terminal');
   const status = document.querySelector('#assistant-status');
   const statusLabel = document.querySelector('#assistant-status-label');
   const connectionLabel = document.querySelector('#assistant-connection-label');
@@ -13,7 +12,8 @@
   const micLabel = document.querySelector('#assistant-mic-label');
   const controlHint = document.querySelector('#assistant-control-hint');
   if (!launcher || !panel) return;
-  const SESSION_KEY = 'mockbank-chat-session';
+  const IS_KIOSK = new URLSearchParams(location.search).get('kiosk') === '1';
+  const SESSION_KEY = IS_KIOSK ? 'mockbank-kiosk-chat-session' : 'mockbank-chat-session';
   const renderedRequests = new Set();
   let session = null;
   let pollTimer = null;
@@ -83,7 +83,7 @@
     } else {
       window.MockBankVoice?.cancel();
       window.MockBankAssistant?.cancelAudio();
-      stopPolling();
+      if (!IS_KIOSK) stopPolling();
       launcher.focus();
     }
   }
@@ -103,7 +103,7 @@
     session = readSavedSession();
     if (session) return session;
     sessionPromise = (async () => {
-      const response = await apiFetch('/api/chatbot/sessions', { method: 'POST' });
+      const response = await apiFetch(IS_KIOSK ? '/api/chatbot/kiosk/sessions' : '/api/chatbot/sessions', { method: 'POST' });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.message || 'Chưa thể kết nối trợ lý.');
       session = { sessionId: data.sessionId, sessionToken: data.sessionToken, expiresAt: data.expiresAt, availability: data.availability };
@@ -130,7 +130,7 @@
   }
 
   async function pollMessages() {
-    if (pollInFlight || panel.hidden) return;
+    if (pollInFlight || (panel.hidden && !IS_KIOSK)) return;
     pollInFlight = true;
     try {
       const current = await ensureSession();
@@ -273,20 +273,6 @@
     soundButton.setAttribute('aria-label', enabled ? 'Bật âm thanh' : 'Tắt âm thanh');
     panel.dataset.soundEnabled = String(!enabled);
   });
-  pairTerminalButton?.addEventListener('click', async () => {
-    pairTerminalButton.disabled = true;
-    try {
-      const current = await ensureSession();
-      const response = await apiFetch(`/api/chatbot/sessions/${encodeURIComponent(current.sessionId)}/pair-code`, {
-        method: 'POST', headers: { 'X-Chat-Session-Token': current.sessionToken }
-      });
-      const data = await response.json();
-      if (!response.ok || !data.success) throw new Error(data.message || 'Không tạo được mã ghép.');
-      addMessage('bot', `Mã ghép Hina trên Pi: ${data.code}. Trong 3 phút, hãy nói với Hina: “ghép mã ${data.code}”. Giỏ hàng và bàn đã chọn sẽ dùng chung với Web Order.`);
-    } catch (error) {
-      addMessage('bot', error.message || 'Không tạo được mã ghép.');
-    } finally { pairTerminalButton.disabled = false; }
-  });
   window.MockBankAssistantUI = {
     setState,
     addMessage,
@@ -317,4 +303,5 @@
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !panel.hidden) setOpen(false);
   });
+  if (IS_KIOSK) { activateSession(); startPolling(); }
 })();
