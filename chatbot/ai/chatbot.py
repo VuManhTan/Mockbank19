@@ -343,7 +343,12 @@ class ChatBot:
 
             return {
                 "success": False,
-                "message": "Không thể thực hiện thao tác này."
+                "message": (
+                    "Không thể tải thực đơn từ Web Order. Hãy báo khách hiện chưa kết nối được hệ thống thực đơn; "
+                    "không kết luận rằng nhà hàng không có món."
+                    if name == "search_menu"
+                    else "Không thể thực hiện thao tác này."
+                )
             }
 
     def ask(self, question, request_id=None):
