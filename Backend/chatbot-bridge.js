@@ -13,7 +13,7 @@ const MAX_REQUESTS_PER_SESSION = 30;
 const MAX_ATTEMPTS = 3;
 const LEASE_MS = 5 * 60 * 1000;
 const UI_ACTION_TYPES = new Set([
-    "SHOW_MENU", "OPEN_CART", "CLOSE_CART", "SEARCH_PRODUCT", "SCROLL_TO_PRODUCT",
+    "SHOW_MENU", "OPEN_CART", "CLOSE_CART", "SEARCH_PRODUCT", "SCROLL_TO_PRODUCT", "OPEN_PRODUCT_DETAILS",
     "HIGHLIGHT_PRODUCT", "ADD_TO_CART", "REMOVE_FROM_CART", "UPDATE_QUANTITY",
     "SELECT_TABLE", "SHOW_TABLE_SELECTION", "SHOW_ORDER_SUMMARY", "OPEN_CHECKOUT", "CLOSE_CHATBOT"
 ]);
@@ -44,7 +44,7 @@ function sanitizeUiActions(actions) {
         if (!action || typeof action !== "object" || !UI_ACTION_TYPES.has(action.type)) return [];
         const type = action.type;
         if (type === "SEARCH_PRODUCT") return typeof action.keyword === "string" && action.keyword.trim() ? [{ type, keyword: action.keyword.trim().slice(0, 100) }] : [];
-        if (["SCROLL_TO_PRODUCT", "HIGHLIGHT_PRODUCT", "ADD_TO_CART", "REMOVE_FROM_CART", "UPDATE_QUANTITY"].includes(type)) {
+        if (["SCROLL_TO_PRODUCT", "HIGHLIGHT_PRODUCT", "OPEN_PRODUCT_DETAILS", "ADD_TO_CART", "REMOVE_FROM_CART", "UPDATE_QUANTITY"].includes(type)) {
             if (typeof action.productId !== "string" || !action.productId || action.productId.length > 120) return [];
             if (type === "ADD_TO_CART") {
                 const quantity = Number(action.quantity);

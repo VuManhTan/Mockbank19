@@ -104,6 +104,20 @@ class ChatBot:
             },
             {
                 "type": "function",
+                "name": "show_product_details",
+                "description": "Tìm món khách muốn biết chi tiết và mở hộp thoại Chi tiết trên Web Order. Không lọc danh sách thực đơn.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "keyword": {"type": "string", "description": "Tên món khách muốn xem chi tiết."}
+                    },
+                    "required": ["keyword"],
+                    "additionalProperties": False
+                },
+                "strict": True
+            },
+            {
+                "type": "function",
                 "name": "add_item",
                 "description": "Thêm món vào giỏ hàng bằng product ID.",
                 "parameters": {
@@ -254,6 +268,24 @@ class ChatBot:
                         }
                         for p in products
                     ]
+                }
+
+            if name == "show_product_details":
+                products = self.order_manager.search_products(args["keyword"])
+                if len(products) == 1:
+                    product = products[0]
+                    self._record_ui_action("OPEN_PRODUCT_DETAILS", productId=str(product.get("id")))
+                    return {"success": True, "product": {
+                        "id": str(product.get("id")), "name": product.get("name"),
+                        "price": product.get("price"), "description": product.get("description", ""),
+                        "portion": product.get("portion", ""), "feature": product.get("feature", "")
+                    }}
+                if len(products) > 1:
+                    self._record_ui_action("SHOW_MENU")
+                return {
+                    "success": bool(products),
+                    "products": [{"id": str(p.get("id")), "name": p.get("name"), "price": p.get("price")} for p in products[:10]],
+                    "message": "Có nhiều món phù hợp; hỏi khách chọn rõ tên món." if len(products) > 1 else "Không tìm thấy món phù hợp trong thực đơn."
                 }
 
             if name == "add_item":

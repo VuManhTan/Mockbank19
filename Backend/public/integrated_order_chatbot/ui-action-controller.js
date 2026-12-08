@@ -1,7 +1,7 @@
 (() => {
   const ALLOWED = new Set([
     'SHOW_MENU', 'OPEN_CART', 'CLOSE_CART', 'SEARCH_PRODUCT', 'SCROLL_TO_PRODUCT',
-    'HIGHLIGHT_PRODUCT', 'ADD_TO_CART', 'REMOVE_FROM_CART', 'UPDATE_QUANTITY',
+    'HIGHLIGHT_PRODUCT', 'OPEN_PRODUCT_DETAILS', 'ADD_TO_CART', 'REMOVE_FROM_CART', 'UPDATE_QUANTITY',
     'SELECT_TABLE', 'SHOW_TABLE_SELECTION', 'SHOW_ORDER_SUMMARY', 'OPEN_CHECKOUT', 'CLOSE_CHATBOT'
   ]);
   const storageKey = () => {
@@ -20,6 +20,7 @@
       case 'SEARCH_PRODUCT': return typeof action.keyword === 'string' && action.keyword.trim().length > 0 && action.keyword.trim().length <= 100 ? null : 'Invalid search term.';
       case 'SCROLL_TO_PRODUCT':
       case 'HIGHLIGHT_PRODUCT':
+      case 'OPEN_PRODUCT_DETAILS':
       case 'REMOVE_FROM_CART': return validId(action.productId) ? null : 'Invalid product ID.';
       case 'ADD_TO_CART': return validId(action.productId) && Number.isInteger(action.quantity) && action.quantity > 0 && action.quantity <= 99 && (action.note === undefined || (typeof action.note === 'string' && action.note.length <= 200)) ? null : 'Invalid add-to-cart action.';
       case 'UPDATE_QUANTITY': return validId(action.productId) && Number.isInteger(action.quantity) && action.quantity >= 0 && action.quantity <= 99 ? null : 'Invalid quantity action.';
@@ -47,6 +48,7 @@
       }
       case 'SCROLL_TO_PRODUCT': return { success: ui.scrollToProduct(action.productId) };
       case 'HIGHLIGHT_PRODUCT': return { success: ui.highlightProduct(action.productId) };
+      case 'OPEN_PRODUCT_DETAILS': return { success: ui.openProductDetails(action.productId), message: 'Product details opened.' };
       // Cart mutations are committed by OrderManager to the session cart before
       // this response arrives. Polling applies that canonical snapshot above.
       case 'ADD_TO_CART': case 'REMOVE_FROM_CART': case 'UPDATE_QUANTITY': case 'SELECT_TABLE': return { success: true, message: 'Session cart already synchronized.' };

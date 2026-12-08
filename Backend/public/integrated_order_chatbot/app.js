@@ -101,6 +101,15 @@
   function searchProducts(keyword) { state.searchTerm = String(keyword || '').trim().slice(0, 100); state.filter = 'all'; document.querySelector('.filter.active')?.classList.remove('active'); document.querySelector('.filter[data-filter="all"]')?.classList.add('active'); showMenu(); renderProducts(); return state.products.filter(item => ['rice','food','noodles','drinks'].includes(item.category) && normalize(item.name).includes(normalize(state.searchTerm))); }
   function scrollToProduct(productId) { showMenu(); const card = grid.querySelector(`[data-product-id="${CSS.escape(String(productId))}"]`); if (!card) return false; card.scrollIntoView({ behavior: 'smooth', block: 'center' }); return true; }
   function highlightProduct(productId) { const card = grid.querySelector(`[data-product-id="${CSS.escape(String(productId))}"]`); if (!card) return false; card.classList.add('voice-highlight'); clearTimeout(card.highlightTimer); card.highlightTimer = setTimeout(() => card.classList.remove('voice-highlight'), 2400); return true; }
+  function openProductDetails(productId) {
+    const item = productById(productId);
+    if (!item) return false;
+    showMenu();
+    document.querySelector('#dish-detail').innerHTML = `<div class="dish-detail-image">${safeImage(item)}</div><div class="dish-detail-copy"><p class="eyebrow">${escape(item.categoryName || 'THỰC ĐƠN')}</p><h2>${escape(item.name)}</h2><strong>${money(item.price)}</strong><p>${escape(item.description || '')}</p><p><strong>Khẩu phần:</strong> ${escape(item.portion || '1 phần')}<br><strong>Đặc điểm:</strong> ${escape(item.feature || 'Nấu mới khi gọi')}</p><button class="add-button" data-dialog-add="${escape(item.id)}" type="button">Thêm vào giỏ</button></div>`;
+    const dialog = document.querySelector('#dish-dialog');
+    if (!dialog.open) dialog.showModal();
+    return true;
+  }
   function removeFromCart(productId) { if (window.MockBankAssistant?.mutateCart) return syncMutation({type:'REMOVE_ITEM',productId:String(productId)},()=>false); const before = state.cart.length; state.cart = state.cart.filter(item => item.id !== String(productId)); if (state.cart.length === before) return false; saveCart(); return true; }
   function updateQuantity(productId, quantity) { const item = state.cart.find(entry => entry.id === String(productId)); const amount = Number(quantity); if (!Number.isInteger(amount) || amount < 0 || amount > 99) return false; if (window.MockBankAssistant?.mutateCart) return syncMutation({type:'SET_QUANTITY',productId:String(productId),quantity:amount},()=>false); if (!item) return false; if (amount === 0) return removeFromCart(productId); item.quantity = amount; saveCart(); return true; }
   function selectTable(tableId) { const id = String(tableId || ''); if (!/^0[1-4]$/.test(id)) return false; if (window.MockBankAssistant?.mutateCart) return syncMutation({type:'SELECT_TABLE',tableId:id},()=>false); state.tableId = id; sessionStorage.setItem('moc-table', id); showCurrentStep(); showMenu(); return true; }
@@ -109,7 +118,7 @@
   function startCheckout() { if (!prepareCheckoutDraft()) return false; location.href = '/integrated_order_chatbot/checkout.html'; return true; }
   window.MockBankOrderUI = {
     showMenu, showTableSelection, openCart: () => toggleCart(true), closeCart: () => toggleCart(false), searchProducts, applyRemoteCart, bootstrapCart,
-    scrollToProduct, highlightProduct,
+    scrollToProduct, highlightProduct, openProductDetails,
     addToCart(productId, quantity, note) { if (!state.tableId) return false; const product = productById(productId); return product ? addProduct(product, quantity, note) : false; },
     removeFromCart, updateQuantity, selectTable,
     showOrderSummary() { toggleCart(true); return orderSummary(); },
@@ -127,7 +136,7 @@
   grid.addEventListener('click', event => {
     const add = event.target.closest('[data-add]'); const detail = event.target.closest('[data-detail]');
     if (add) { const item = state.products.find(product => String(product.id) === add.dataset.add); if (item) addProduct(item); }
-    if (detail) { const item = state.products.find(product => String(product.id) === detail.dataset.detail); if (!item) return; document.querySelector('#dish-detail').innerHTML = `<div class="dish-detail-image">${safeImage(item)}</div><div class="dish-detail-copy"><p class="eyebrow">${escape(item.categoryName || 'THỰC ĐƠN')}</p><h2>${escape(item.name)}</h2><strong>${money(item.price)}</strong><p>${escape(item.description || '')}</p><p><strong>Khẩu phần:</strong> ${escape(item.portion || '1 phần')}<br><strong>Đặc điểm:</strong> ${escape(item.feature || 'Nấu mới khi gọi')}</p><button class="add-button" data-dialog-add="${escape(item.id)}" type="button">Thêm vào giỏ</button></div>`; document.querySelector('#dish-dialog').showModal(); }
+    if (detail) openProductDetails(detail.dataset.detail);
   });
   document.querySelector('#dish-detail').addEventListener('click', event => { const button = event.target.closest('[data-dialog-add]'); if (!button) return; const item = state.products.find(product => String(product.id) === button.dataset.dialogAdd); if (item) addProduct(item); document.querySelector('#dish-dialog').close(); });
   document.querySelector('#close-dish').addEventListener('click', () => document.querySelector('#dish-dialog').close());
