@@ -1,6 +1,7 @@
 
 import os
 import tempfile
+import fcntl
 import pygame
 
 from gtts import gTTS
@@ -97,10 +98,20 @@ class Speaker:
 
             pygame.mixer.music.load(filename)
 
-            pygame.mixer.music.play()
+            lock_path = os.getenv(
+                "SPEAKER_DEVICE_LOCK_FILE",
+                "/tmp/mockbank-audio-device.lock"
+            )
+            with open(lock_path, "a") as device_lock:
+                fcntl.flock(device_lock.fileno(), fcntl.LOCK_EX)
+                try:
+                    pygame.mixer.music.play()
 
-            while pygame.mixer.music.get_busy():
-                pygame.time.Clock().tick(20)
+                    while pygame.mixer.music.get_busy():
+                        pygame.time.Clock().tick(20)
+                finally:
+                    pygame.mixer.music.stop()
+                    fcntl.flock(device_lock.fileno(), fcntl.LOCK_UN)
 
         except Exception as e:
 

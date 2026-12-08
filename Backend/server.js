@@ -249,6 +249,14 @@ app.post("/api/chatbot/sessions/:sessionId/cart/actions", async (req, res) => {
     try { res.json({ success: true, cart: await chatbotBridge.mutateSessionCart(req.params.sessionId, req.body, req.get("X-Chat-Session-Token")) }); }
     catch (error) { res.status(error.status || 503).json({ success: false, message: "Không thể cập nhật giỏ hàng." }); }
 });
+app.post("/api/chatbot/sessions/:sessionId/pair-code", async (req, res) => {
+    try {
+        const result = await chatbotBridge.createTerminalPairCode(req.params.sessionId, req.get("X-Chat-Session-Token"));
+        res.status(201).json({ success: true, ...result });
+    } catch (error) {
+        res.status(error.status || 503).json({ success: false, message: "Không tạo được mã ghép Raspberry Pi." });
+    }
+});
 
 app.post("/api/chatbot/sessions/:sessionId/cancel-audio", async (req, res) => {
     try {
@@ -303,6 +311,14 @@ app.get("/api/chatbot/bridge/sessions/:sessionId/cart", async (req, res) => {
 app.post("/api/chatbot/bridge/sessions/:sessionId/cart/actions", async (req, res) => {
     try { chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key")); res.json({ success: true, cart: await chatbotBridge.mutateSessionCart(req.params.sessionId, req.body) }); }
     catch (error) { res.status(error.status || 503).json({ success: false, message: "Session cart unavailable." }); }
+});
+app.post("/api/chatbot/bridge/pair-terminal", async (req, res) => {
+    try {
+        chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key"));
+        res.json({ success: true, ...await chatbotBridge.consumeTerminalPairCode(req.body?.code) });
+    } catch (error) {
+        res.status(error.status || 503).json({ success: false, message: "Terminal pairing failed." });
+    }
 });
 
 app.post("/api/chatbot/bridge/messages/:requestId/complete", async (req, res) => {

@@ -1,11 +1,12 @@
 import base64
+import re
 import time
 import threading
 from collections import OrderedDict
 
 from ai.chatbot import ChatBot
 from audio.microphone import Microphone
-from audio.worker_speaker import WorkerSpeaker
+from audio.speaker import Speaker
 from audio.wake_word import WakeWord
 from firebase.order_manager import OrderManager
 from cloud_chat_bridge import CloudChatBridge
@@ -32,7 +33,7 @@ def get_web_chat(session_id):
                 web_sessions.pop(old_id, None)
         state = web_sessions.pop(session_id, None)
         if state is None:
-            state = {"chatbot": ChatBot(OrderManager(shared_session_id=session_id)), "last_seen": now}
+            state = {"chatbot": ChatBot(OrderManager(shared_session_id=session_id, defer_checkout=True)), "last_seen": now}
         state["last_seen"] = now
         web_sessions[session_id] = state
         while len(web_sessions) > 100:
@@ -75,7 +76,9 @@ def main():
     microphone = Microphone()
     cloud_bridge = CloudChatBridge(handle_web_chat, handle_web_audio)
     threading.Thread(target=cloud_bridge.run, name="mockbank-chat-bridge", daemon=True).start()
-    speaker = WorkerSpeaker(cloud_bridge)
+    # Keep the original local wake-word chatbot on its local TTS path.
+    # Web Order answers are queued separately by Backend.completeMessage().
+    speaker = Speaker()
 
     wake_word = WakeWord(microphone)
 
@@ -142,6 +145,23 @@ def main():
                     continue
 
                 normalized_question = question.lower().strip()
+
+                pairing_text = OrderManager.normalize(question)
+                pair_match = re.search(
+                    r"\b(?:ghep|ket noi)\s+(?:ma\s+)?(\d{6})\b",
+                    pairing_text
+                )
+                if pair_match:
+                    try:
+                        paired_session = cloud_bridge.pair_terminal(pair_match.group(1))
+                        order_manager.bind_shared_session(paired_session)
+                        chatbot.reset()
+                        print("[PAIR] Terminal đã ghép với phiên Web Order.")
+                        speaker.speak("Đã kết nối với giỏ hàng Web Order.")
+                    except Exception as error:
+                        print("[PAIR ERROR]", error)
+                        speaker.speak("Mã ghép không hợp lệ hoặc đã hết hạn. Hãy tạo mã mới trên Web Order.")
+                    continue
 
                 # Người dùng muốn kết thúc
                 if any(command in normalized_question for command in EXIT_COMMANDS):

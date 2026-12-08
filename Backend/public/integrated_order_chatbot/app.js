@@ -6,13 +6,16 @@
   const tableSelection = document.querySelector('#table-selection');
   const menuView = document.querySelector('#menu-view');
   const money = amount => `${Number(amount).toLocaleString('vi-VN')} ₫`;
-  const state = { products: [], cart: readCart(), filter: 'all', searchTerm: '', tableId: readTable() };
+  const state = { products: [], cart: readCart(), filter: 'all', searchTerm: '', tableId: readTable(), cartVersion: -1 };
 
   function readCart() { try { const value = JSON.parse(localStorage.getItem('moc-cart') || '[]'); return Array.isArray(value) ? value : []; } catch { return []; } }
   function readTable() { const table = sessionStorage.getItem('moc-table'); return /^0[1-4]$/.test(table || '') ? table : ''; }
   function saveCart() { localStorage.setItem('moc-cart', JSON.stringify(state.cart)); renderCart(); }
   function applyRemoteCart(cart) {
     if (!cart || !Array.isArray(cart.items)) return;
+    const version = Number(cart.version);
+    if (Number.isFinite(version) && version < state.cartVersion) return;
+    if (Number.isFinite(version)) state.cartVersion = version;
     state.cart = cart.items.map(item => ({ id:String(item.id), name:item.name, price:Number(item.price), imageUrl:item.imageUrl||'', quantity:Number(item.quantity), note:String(item.note||'') }));
     if (/^0[1-4]$/.test(String(cart.tableId||''))) { state.tableId=String(cart.tableId); sessionStorage.setItem('moc-table',state.tableId); }
     else { state.tableId=''; sessionStorage.removeItem('moc-table'); }
@@ -30,6 +33,22 @@
       catch (error) { showToast(error.message || 'Không đồng bộ được giỏ hàng'); return false; }
     }
     return fallback();
+  }
+  let cartRefreshInFlight = false;
+  async function refreshPairedCart() {
+    if (cartRefreshInFlight) return;
+    let session;
+    try { session = JSON.parse(sessionStorage.getItem('mockbank-chat-session') || 'null'); } catch { return; }
+    if (!session?.sessionId || !session?.sessionToken) return;
+    cartRefreshInFlight = true;
+    try {
+      const response = await apiFetch(`/api/chatbot/sessions/${encodeURIComponent(session.sessionId)}/cart`, {
+        headers: { 'X-Chat-Session-Token': session.sessionToken }
+      });
+      const data = await response.json();
+      if (response.ok && data.success && Number(data.cart?.version) > state.cartVersion) applyRemoteCart(data.cart);
+    } catch { /* Keep the cached cart visible while the backend is unreachable. */ }
+    finally { cartRefreshInFlight = false; }
   }
   function escape(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
   function showToast(message) { const toast = document.querySelector('#toast'); toast.textContent = message; toast.classList.add('show'); clearTimeout(showToast.timer); showToast.timer = setTimeout(() => toast.classList.remove('show'), 2200); }
@@ -116,4 +135,5 @@
   document.querySelector('#open-cart').addEventListener('click', () => toggleCart(true)); document.querySelector('#close-cart').addEventListener('click', () => toggleCart(false)); scrim.addEventListener('click', () => toggleCart(false)); document.addEventListener('keydown', event => { if (event.key === 'Escape') toggleCart(false); });
   document.querySelector('#checkout').addEventListener('click', startCheckout);
   showCurrentStep(); renderCart(); window.MockBankOrderUI.ready = loadProducts();
+  setInterval(refreshPairedCart, 1800);
 })();

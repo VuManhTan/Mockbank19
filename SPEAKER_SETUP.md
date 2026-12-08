@@ -40,7 +40,7 @@ The queue prevents webhook retries from enqueuing a second notification for the 
 
 ## Chatbot audio
 
-The same Pi Speaker Worker also processes chatbot TTS jobs from `speakerNotifications`. It runs the existing `scripts/speak.py` player for both job types, protects the output with a Firestore device lease, and chooses waiting transaction notifications before chatbot speech. Keep a single worker service running on the Pi. The active chatbot integration is `chatbot/`; it sends requests through the backend bridge and no longer opens the audio device for its responses. Configure the same `CHATBOT_BRIDGE_SECRET` on the backend and in `chatbot/.env`; do not expose it to Web Order.
+The same Pi Speaker Worker also processes Web chatbot TTS jobs from `speakerNotifications`. It runs the existing `scripts/speak.py` player for both job types, protects the output with a Firestore device lease, and chooses waiting transaction notifications before Web chatbot speech. Keep a single worker service running on the Pi. Web chatbot responses use the backend bridge and Speaker Worker. The original local wake-word assistant keeps its `chatbot/audio/speaker.py` TTS path; both playback paths use `/tmp/mockbank-audio-device.lock` (`flock`) to avoid simultaneous access to the Pi output device. Configure the same `CHATBOT_BRIDGE_SECRET` on the backend and in `chatbot/.env`; do not expose it to Web Order.
 
 ## Persistent Mock Bank data
 

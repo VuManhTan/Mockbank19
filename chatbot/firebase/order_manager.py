@@ -12,7 +12,7 @@ MENU_API_READ_TIMEOUT = 120  # Render Free can take about a minute to wake up.
 
 
 class OrderManager:
-    def __init__(self, shared_session_id=None):
+    def __init__(self, shared_session_id=None, defer_checkout=False):
         self.api_url = WEB_ORDER_API_URL
         self.menu = []
         self.menu_loaded_at = 0
@@ -24,10 +24,18 @@ class OrderManager:
         # Giữ nguyên key nếu request timeout để retry không tạo đơn trùng.
         self.pending_order = None
         self.shared_session_id = str(shared_session_id or "")
+        self.defer_checkout = defer_checkout is True
         self.bridge_secret = CHATBOT_BRIDGE_SECRET
         self.table_id = None
         self.active_request_id = ""
         self.active_operation_id = ""
+
+    def bind_shared_session(self, session_id):
+        self.shared_session_id = str(session_id or "")
+        self.cart = {}
+        self.table_id = None
+        self.pending_order = None
+        self._shared_cart()
 
     def _shared_cart(self):
         if not self.shared_session_id:

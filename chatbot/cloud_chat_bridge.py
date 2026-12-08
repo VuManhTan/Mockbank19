@@ -85,6 +85,13 @@ class CloudChatBridge:
                 print(f"[Chat bridge] Heartbeat thất bại: {error}", flush=True)
             time.sleep(8)
 
+    def pair_terminal(self, code):
+        result = self._request("/api/chatbot/bridge/pair-terminal", {"code": str(code)})
+        session_id = str(result.get("sessionId") or "")
+        if not result.get("success") or not session_id:
+            raise RuntimeError(result.get("message") or "Mã ghép hết hạn hoặc không hợp lệ.")
+        return session_id
+
     def speak_and_wait(self, text, on_speaking=None):
         result = self._request("/api/chatbot/bridge/speaker-jobs", {"text": text})
         job_id = result.get("jobId")

@@ -4,6 +4,7 @@
   const closeButton = document.querySelector('#assistant-close');
   const minimizeButton = document.querySelector('#assistant-minimize');
   const soundButton = document.querySelector('#assistant-sound');
+  const pairTerminalButton = document.querySelector('#assistant-pair-terminal');
   const status = document.querySelector('#assistant-status');
   const statusLabel = document.querySelector('#assistant-status-label');
   const connectionLabel = document.querySelector('#assistant-connection-label');
@@ -271,6 +272,20 @@
     soundButton.setAttribute('aria-pressed', String(!enabled));
     soundButton.setAttribute('aria-label', enabled ? 'Bật âm thanh' : 'Tắt âm thanh');
     panel.dataset.soundEnabled = String(!enabled);
+  });
+  pairTerminalButton?.addEventListener('click', async () => {
+    pairTerminalButton.disabled = true;
+    try {
+      const current = await ensureSession();
+      const response = await apiFetch(`/api/chatbot/sessions/${encodeURIComponent(current.sessionId)}/pair-code`, {
+        method: 'POST', headers: { 'X-Chat-Session-Token': current.sessionToken }
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || 'Không tạo được mã ghép.');
+      addMessage('bot', `Mã ghép Hina trên Pi: ${data.code}. Trong 3 phút, hãy nói với Hina: “ghép mã ${data.code}”. Giỏ hàng và bàn đã chọn sẽ dùng chung với Web Order.`);
+    } catch (error) {
+      addMessage('bot', error.message || 'Không tạo được mã ghép.');
+    } finally { pairTerminalButton.disabled = false; }
   });
   window.MockBankAssistantUI = {
     setState,

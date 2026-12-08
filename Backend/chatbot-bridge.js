@@ -4,6 +4,7 @@ const { db } = require("./firebase");
 const sessions = db.collection("chatbotSessions");
 const requests = db.collection("chatbotRequests");
 const heartbeats = db.collection("workerHeartbeats");
+const pairingCodes = db.collection("chatbotPairingCodes");
 const SESSION_TTL_MS = 4 * 60 * 60 * 1000;
 const REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_TEXT_LENGTH = 1500;
@@ -123,7 +124,38 @@ async function getSessionCart(sessionId, token) {
     const snapshot = token ? await authorizeSession(sessionId, token) : await sessions.doc(sessionId).get();
     if (!snapshot?.exists) { const error = new Error("CHAT_SESSION_INVALID"); error.status = 401; throw error; }
     const data = snapshot.data();
+    if (data.status !== "ACTIVE" || Date.parse(data.expiresAt || "") <= Date.now()) { const error = new Error("CHAT_SESSION_INVALID"); error.status = 401; throw error; }
     return { items: Array.isArray(data.cartItems) ? data.cartItems : [], tableId: data.tableId || null, version: Number(data.cartVersion || 0) };
+}
+
+async function createTerminalPairCode(sessionId, token) {
+    const session = await authorizeSession(sessionId, token);
+    if (!session) { const error = new Error("CHAT_SESSION_INVALID"); error.status = 401; throw error; }
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
+    const expiresAt = new Date(Date.now() + 3 * 60 * 1000).toISOString();
+    await pairingCodes.doc(hash(code)).create({ sessionId, status: "PENDING", createdAt: new Date().toISOString(), expiresAt });
+    return { code, expiresAt };
+}
+
+async function consumeTerminalPairCode(code) {
+    const value = String(code || "").trim();
+    if (!/^\d{6}$/.test(value)) { const error = new Error("PAIR_CODE_INVALID"); error.status = 400; throw error; }
+    const ref = pairingCodes.doc(hash(value));
+    return db.runTransaction(async tx => {
+        const codeSnapshot = await tx.get(ref);
+        if (!codeSnapshot.exists || codeSnapshot.get("status") !== "PENDING" || Date.parse(codeSnapshot.get("expiresAt") || "") <= Date.now()) {
+            const error = new Error("PAIR_CODE_EXPIRED"); error.status = 404; throw error;
+        }
+        const sessionId = codeSnapshot.get("sessionId");
+        const sessionRef = sessions.doc(sessionId);
+        const sessionSnapshot = await tx.get(sessionRef);
+        if (!sessionSnapshot.exists || sessionSnapshot.get("status") !== "ACTIVE" || Date.parse(sessionSnapshot.get("expiresAt") || "") <= Date.now()) {
+            const error = new Error("CHAT_SESSION_INVALID"); error.status = 404; throw error;
+        }
+        tx.update(ref, { status: "USED", usedAt: new Date().toISOString() });
+        tx.update(sessionRef, { terminalPairedAt: new Date().toISOString() });
+        return { sessionId };
+    });
 }
 
 async function mutateSessionCart(sessionId, action, token) {
@@ -142,7 +174,7 @@ async function mutateSessionCart(sessionId, action, token) {
     const requestRef = requestId ? requests.doc(requestId) : null;
     return db.runTransaction(async tx => {
         const snap = await tx.get(ref);
-        if (!snap.exists || snap.get("status") !== "ACTIVE") { const error = new Error("CHAT_SESSION_INVALID"); error.status = 401; throw error; }
+        if (!snap.exists || snap.get("status") !== "ACTIVE" || Date.parse(snap.get("expiresAt") || "") <= Date.now()) { const error = new Error("CHAT_SESSION_INVALID"); error.status = 401; throw error; }
         const requestSnapshot = requestRef ? await tx.get(requestRef) : null;
         if (requestRef && (!requestSnapshot?.exists || requestSnapshot.get("sessionId") !== sessionId || !["PROCESSING", "DONE"].includes(requestSnapshot.get("status")))) {
             const error = new Error("CART_OPERATION_INVALID"); error.status = 409; throw error;
@@ -544,6 +576,8 @@ async function getSpeakerJob(jobId) {
 module.exports = {
     createSession,
     getSessionCart,
+    createTerminalPairCode,
+    consumeTerminalPairCode,
     mutateSessionCart,
     recordChatbotHeartbeat,
     enqueueMessage,

@@ -9,6 +9,7 @@ const deviceLock = db.collection("speakerDeviceLocks").doc("raspberry-pi-output"
 const workerId = `${process.env.HOSTNAME || "raspberry-pi"}-${crypto.randomBytes(4).toString("hex")}`;
 const script = path.resolve(__dirname, "..", "scripts", "speak.py");
 const python = process.env.PYTHON_COMMAND || (process.platform === "win32" ? "python" : "python3");
+const audioLockFile = process.env.SPEAKER_DEVICE_LOCK_FILE || "/tmp/mockbank-audio-device.lock";
 const pollDelayMs = Math.max(500, Number(process.env.SPEAKER_POLL_MS) || 1500);
 const maxAttempts = 5;
 let stopping = false;
@@ -122,7 +123,14 @@ async function releaseDeviceLock() {
 
 function play(message, job, onPlaybackStarted = () => {}) {
     return new Promise((resolve, reject) => {
-        const child = spawn(python, ["-u", script, message], {
+        // Share an OS-level lock with the original local Python chatbot TTS.
+        // The Firestore lease coordinates workers; flock also protects direct
+        // local playback from overlapping this worker on the same Pi device.
+        const command = process.platform === "win32" ? python : "flock";
+        const args = process.platform === "win32"
+            ? ["-u", script, message]
+            : ["-x", audioLockFile, python, "-u", script, message];
+        const child = spawn(command, args, {
             stdio: ["ignore", "pipe", "inherit"],
             env: { ...process.env, PYTHONUNBUFFERED: "1" },
             windowsHide: true

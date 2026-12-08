@@ -292,7 +292,7 @@ class ChatBot:
             if name == "place_order":
                 # Web sessions must complete the existing checkout page's
                 # explicit payment choice before the order API is called.
-                if self.order_manager.shared_session_id:
+                if self.order_manager.shared_session_id and self.order_manager.defer_checkout:
                     cart = self.order_manager._shared_cart()
                     table_id = str(args["table_id"])
                     if not cart.get("items"):
