@@ -3,11 +3,17 @@
 Cửa hàng
 https://loathongbaochuyenkhoan-aaab1.web.app/shop/
 
-Web Order tích hợp chatbot (dùng trên điện thoại)
+Web Order dành cho khách hàng (điện thoại, phiên chatbot riêng)
 https://loathongbaochuyenkhoan-aaab1.web.app/integrated_order_chatbot/
 
-Màn hình kiosk tại quầy (đồng bộ cuộc hội thoại với terminal Raspberry Pi)
+Web Order kiosk tại quầy (dùng chung hội thoại với terminal Raspberry Pi)
 https://loathongbaochuyenkhoan-aaab1.web.app/integrated_order_chatbot/?kiosk=1
+
+API backend trên Render
+https://mockbank-loathongbaochuyenkhoan-aaab1.onrender.com
+
+Kiểm tra trạng thái API
+https://mockbank-loathongbaochuyenkhoan-aaab1.onrender.com/health
 
 Đăng nhập quản trị
 https://loathongbaochuyenkhoan-aaab1.web.app/admin/login

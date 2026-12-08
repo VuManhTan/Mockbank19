@@ -182,6 +182,19 @@ class OrderManager:
 
         return result
 
+    def select_table(self, table_id):
+        """Chọn bàn và đồng bộ ngay với phiên Web Order nếu đang được chia sẻ."""
+        table_id = str(table_id or "")
+        if table_id not in {"01", "02", "03", "04"}:
+            return {"success": False, "message": "Bàn phải từ 01 đến 04."}
+        try:
+            if self.shared_session_id:
+                self._mutate_shared_cart({"type": "SELECT_TABLE", "tableId": table_id})
+            self.table_id = table_id
+            return {"success": True, "message": f"Đã chọn bàn {table_id}.", "tableId": table_id}
+        except (requests.RequestException, ValueError, RuntimeError) as error:
+            return {"success": False, "message": str(error) or "Không thể đồng bộ bàn với Web Order."}
+
     def add_item(self, product_id, quantity=1, note=""):
         """Thêm món vào giỏ bằng product ID."""
         product = self.get_product(product_id)

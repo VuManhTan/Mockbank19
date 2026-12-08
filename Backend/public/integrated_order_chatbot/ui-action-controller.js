@@ -2,11 +2,12 @@
   const ALLOWED = new Set([
     'SHOW_MENU', 'OPEN_CART', 'CLOSE_CART', 'SEARCH_PRODUCT', 'SCROLL_TO_PRODUCT',
     'HIGHLIGHT_PRODUCT', 'ADD_TO_CART', 'REMOVE_FROM_CART', 'UPDATE_QUANTITY',
-    'SELECT_TABLE', 'SHOW_ORDER_SUMMARY', 'OPEN_CHECKOUT', 'CLOSE_CHATBOT'
+    'SELECT_TABLE', 'SHOW_TABLE_SELECTION', 'SHOW_ORDER_SUMMARY', 'OPEN_CHECKOUT', 'CLOSE_CHATBOT'
   ]);
   const storageKey = () => {
     try {
-      const session = JSON.parse(sessionStorage.getItem('mockbank-chat-session') || 'null');
+      const key = new URLSearchParams(location.search).get('kiosk') === '1' ? 'mockbank-kiosk-chat-session' : 'mockbank-chat-session';
+      const session = JSON.parse(sessionStorage.getItem(key) || 'null');
       return `mockbank-ui-action-results:${session?.sessionId || 'current'}`;
     } catch { return 'mockbank-ui-action-results:current'; }
   };
@@ -32,6 +33,7 @@
     if (!ui) return { success: false, message: 'Order interface is not ready.' };
     switch (action.type) {
       case 'SHOW_MENU': return { success: ui.showMenu(), message: 'Menu shown.' };
+      case 'SHOW_TABLE_SELECTION': return { success: ui.showTableSelection(), message: 'Table selection shown.' };
       case 'OPEN_CART': ui.openCart(); return { success: true };
       case 'CLOSE_CART': ui.closeCart(); return { success: true };
       case 'SEARCH_PRODUCT': {

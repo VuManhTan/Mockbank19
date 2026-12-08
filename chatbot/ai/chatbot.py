@@ -49,6 +49,43 @@ class ChatBot:
         return [
             {
                 "type": "function",
+                "name": "show_menu",
+                "description": "Mở và cuộn Web Order đến thực đơn khi khách nói muốn xem món/thực đơn, không cần từ khóa món cụ thể.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": False
+                },
+                "strict": True
+            },
+            {
+                "type": "function",
+                "name": "show_table_selection",
+                "description": "Hiện giao diện chọn bàn khi khách muốn chọn bàn nhưng chưa nói số bàn.",
+                "parameters": {
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": False
+                },
+                "strict": True
+            },
+            {
+                "type": "function",
+                "name": "select_table",
+                "description": "Chọn bàn khách đã chỉ định và đồng bộ bàn lên Web Order. Chỉ gọi khi khách nêu rõ số bàn 01, 02, 03 hoặc 04.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "table_id": {"type": "string", "enum": ["01", "02", "03", "04"]}
+                    },
+                    "required": ["table_id"],
+                    "additionalProperties": False
+                },
+                "strict": True
+            },
+            {
+                "type": "function",
                 "name": "search_menu",
                 "description": "Tìm món ăn trong thực đơn Web Order.",
                 "parameters": {
@@ -178,6 +215,20 @@ class ChatBot:
     def _execute_tool(self, name, arguments):
         try:
             args = json.loads(arguments)
+
+            if name == "show_menu":
+                self._record_ui_action("SHOW_MENU")
+                return {"success": True, "message": "Đã mở thực đơn trên Web Order."}
+
+            if name == "show_table_selection":
+                self._record_ui_action("SHOW_TABLE_SELECTION")
+                return {"success": True, "message": "Đã mở giao diện chọn bàn trên Web Order."}
+
+            if name == "select_table":
+                result = self.order_manager.select_table(args["table_id"])
+                if result.get("success"):
+                    self._record_ui_action("SELECT_TABLE", tableId=str(args["table_id"]))
+                return result
 
             if name == "search_menu":
                 products = self.order_manager.search_products(
