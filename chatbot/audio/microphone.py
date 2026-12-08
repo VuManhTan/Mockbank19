@@ -1,4 +1,5 @@
 
+import io
 import speech_recognition as sr
 
 
@@ -69,3 +70,14 @@ class Microphone:
             self.last_status = "error"
             print("[MIC ERROR]", e)
             return None
+
+    @staticmethod
+    def transcribe_wav(audio_bytes):
+        """Run browser WAV audio through the chatbot's existing Google STT path."""
+        recognizer = sr.Recognizer()
+        with sr.AudioFile(io.BytesIO(audio_bytes)) as source:
+            audio = recognizer.record(source)
+        text = recognizer.recognize_google(audio, language="vi-VN").strip()
+        if not text:
+            raise RuntimeError("Không nhận diện được giọng nói.")
+        return text

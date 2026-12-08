@@ -1,9 +1,14 @@
+import base64
+import time
+import threading
+from collections import OrderedDict
 
 from ai.chatbot import ChatBot
 from audio.microphone import Microphone
-from audio.speaker import Speaker
+from audio.worker_speaker import WorkerSpeaker
 from audio.wake_word import WakeWord
 from firebase.order_manager import OrderManager
+from cloud_chat_bridge import CloudChatBridge
 
 
 EXIT_COMMANDS = [
@@ -14,9 +19,52 @@ EXIT_COMMANDS = [
 ]
 
 INACTIVITY_TIMEOUT = 15
+web_sessions = OrderedDict()
+web_sessions_lock = threading.Lock()
+cloud_bridge = None
+
+
+def get_web_chat(session_id):
+    now = time.time()
+    with web_sessions_lock:
+        for old_id, state in list(web_sessions.items()):
+            if now - state["last_seen"] > 4 * 60 * 60:
+                web_sessions.pop(old_id, None)
+        state = web_sessions.pop(session_id, None)
+        if state is None:
+            state = {"chatbot": ChatBot(OrderManager(shared_session_id=session_id)), "last_seen": now}
+        state["last_seen"] = now
+        web_sessions[session_id] = state
+        while len(web_sessions) > 100:
+            web_sessions.popitem(last=False)
+        return state["chatbot"]
+
+
+def handle_web_chat(message):
+    chatbot = get_web_chat(str(message.get("sessionId", "")))
+    chatbot.observe_ui_action_results(message.get("actionContext", []))
+    answer = chatbot.ask(
+        str(message.get("text", "")),
+        request_id=message.get("requestId")
+    )
+    return {"answer": answer, "action": chatbot.last_action, "actions": chatbot.last_ui_actions}
+
+
+def handle_web_audio(message):
+    audio_bytes = base64.b64decode(message.get("audioBase64", ""), validate=True)
+    transcript = Microphone.transcribe_wav(audio_bytes)
+    result = handle_web_chat({
+        "sessionId": message.get("sessionId"),
+        "requestId": message.get("requestId"),
+        "text": transcript,
+        "actionContext": message.get("actionContext", [])
+    })
+    return {**result, "transcript": transcript}
 
 
 def main():
+
+    global cloud_bridge
 
     print("================================")
     print("       IOT AI VOICE CHATBOT")
@@ -25,7 +73,9 @@ def main():
     order_manager = OrderManager()
     chatbot = ChatBot(order_manager)
     microphone = Microphone()
-    speaker = Speaker()
+    cloud_bridge = CloudChatBridge(handle_web_chat, handle_web_audio)
+    threading.Thread(target=cloud_bridge.run, name="mockbank-chat-bridge", daemon=True).start()
+    speaker = WorkerSpeaker(cloud_bridge)
 
     wake_word = WakeWord(microphone)
 

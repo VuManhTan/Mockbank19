@@ -11,6 +11,7 @@ const os = require("os");
 
 const crypto = require("crypto");
 const { issueToken, verifyToken } = require("./auth-tokens");
+const chatbotBridge = require("./chatbot-bridge");
 
 
 // ==========================================
@@ -112,7 +113,7 @@ app.use((req, res, next) => {
     const origin = req.get("Origin");
     if (origin && allowedOrigins.has(origin)) {
         res.set("Access-Control-Allow-Origin", origin);
-        res.set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Order-Access-Token, Idempotency-Key");
+        res.set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Order-Access-Token, X-Chat-Session-Token, X-Chatbot-Bridge-Key, Idempotency-Key");
         res.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
         res.vary("Origin");
     }
@@ -169,6 +170,168 @@ function getBaseUrl(req) {
 
 // Used by Cloudflare Containers to confirm that Express is ready.
 app.get("/health", (_req, res) => res.status(200).json({ status: "ok" }));
+
+// Customer chatbot adapter. The browser never receives an AI provider key.
+app.post("/api/chatbot/sessions", async (_req, res) => {
+    try {
+        res.status(201).json({ success: true, ...await chatbotBridge.createSession() });
+    } catch (error) {
+        console.error("Không thể tạo phiên chatbot:", error);
+        res.status(503).json({ success: false, message: "Chưa thể kết nối trợ lý. Vui lòng thử lại." });
+    }
+});
+
+app.post("/api/chatbot/sessions/:sessionId/messages", async (req, res) => {
+    try {
+        const result = await chatbotBridge.enqueueMessage(
+            req.params.sessionId,
+            req.get("X-Chat-Session-Token"),
+            req.body?.requestId,
+            req.body?.text,
+            req.body?.speak
+        );
+        res.status(202).json({ success: true, ...result });
+    } catch (error) {
+        const status = error.status || 503;
+        if (status >= 500) console.error("Không thể xếp yêu cầu chatbot:", error);
+        res.status(status).json({
+            success: false,
+            message: error.message === "CHATBOT_OFFLINE" ? "Trợ lý đang mất kết nối với Raspberry Pi. Vui lòng thử lại sau." :
+                status === 401 ? "Phiên trò chuyện đã hết hạn. Hãy mở lại trợ lý." :
+                status === 429 ? "Trợ lý đang xử lý yêu cầu khác. Vui lòng đợi một chút." :
+                    status === 400 ? "Nội dung trò chuyện không hợp lệ." :
+                        status === 409 ? "Mã yêu cầu đã được dùng cho phiên khác." :
+                            "Chưa thể gửi nội dung đến trợ lý. Vui lòng thử lại."
+        });
+    }
+});
+
+app.post("/api/chatbot/sessions/:sessionId/audio", express.raw({ type: ["audio/wav", "audio/x-wav"], limit: "500kb" }), async (req, res) => {
+    try {
+        const result = await chatbotBridge.enqueueAudio(
+            req.params.sessionId,
+            req.get("X-Chat-Session-Token"),
+            req.query.requestId,
+            req.body,
+            req.query.speak !== "false"
+        );
+        res.status(202).json({ success: true, ...result });
+    } catch (error) {
+        const status = error.status || 503;
+        if (status >= 500) console.error("Không thể xếp audio chatbot:", error);
+        res.status(status).json({
+            success: false,
+            message: error.message === "CHATBOT_OFFLINE" ? "Trợ lý đang mất kết nối với Raspberry Pi. Vui lòng thử lại sau." :
+                status === 401 ? "Phiên trò chuyện đã hết hạn. Hãy mở lại trợ lý." :
+                status === 429 ? "Trợ lý đang xử lý yêu cầu khác. Vui lòng đợi một chút." :
+                    status === 400 ? "Không đọc được đoạn ghi âm. Hãy nói lại nhé." :
+                        status === 409 ? "Mã yêu cầu đã được dùng cho phiên khác." :
+                            "Chưa thể gửi giọng nói đến trợ lý. Vui lòng thử lại."
+        });
+    }
+});
+
+app.get("/api/chatbot/sessions/:sessionId/messages", async (req, res) => {
+    try {
+        res.json({ success: true, ...await chatbotBridge.listMessages(req.params.sessionId, req.get("X-Chat-Session-Token")) });
+    } catch (error) {
+        const status = error.status || 503;
+        if (status >= 500) console.error("Không thể tải hội thoại chatbot:", error);
+        res.status(status).json({ success: false, message: status === 401 ? "Phiên trò chuyện đã hết hạn." : "Chưa thể tải hội thoại." });
+    }
+});
+
+app.get("/api/chatbot/sessions/:sessionId/cart", async (req, res) => {
+    try { res.json({ success: true, cart: await chatbotBridge.getSessionCart(req.params.sessionId, req.get("X-Chat-Session-Token")) }); }
+    catch (error) { res.status(error.status || 503).json({ success: false, message: "Không thể tải giỏ hàng phiên." }); }
+});
+app.post("/api/chatbot/sessions/:sessionId/cart/actions", async (req, res) => {
+    try { res.json({ success: true, cart: await chatbotBridge.mutateSessionCart(req.params.sessionId, req.body, req.get("X-Chat-Session-Token")) }); }
+    catch (error) { res.status(error.status || 503).json({ success: false, message: "Không thể cập nhật giỏ hàng." }); }
+});
+
+app.post("/api/chatbot/sessions/:sessionId/cancel-audio", async (req, res) => {
+    try {
+        const result = await chatbotBridge.cancelSessionAudio(req.params.sessionId, req.get("X-Chat-Session-Token"));
+        res.json({ success: true, ...result });
+    } catch (error) {
+        const status = error.status || 503;
+        res.status(status).json({ success: false, message: status === 401 ? "Phiên trò chuyện đã hết hạn." : "Không thể hủy âm thanh chatbot." });
+    }
+});
+
+app.post("/api/chatbot/sessions/:sessionId/actions", async (req, res) => {
+    try {
+        const result = await chatbotBridge.recordUiActionResults(
+            req.params.sessionId,
+            req.get("X-Chat-Session-Token"),
+            req.body?.requestId,
+            req.body?.results
+        );
+        res.json(result);
+    } catch (error) {
+        res.status(error.status || 503).json({ success: false, message: "Không thể đồng bộ kết quả thao tác giao diện." });
+    }
+});
+
+// Raspberry Pi bridge endpoints. Protect them with a shared secret configured
+// on the backend and Pi; the customer-facing browser never calls these routes.
+app.get("/api/chatbot/bridge/next", async (req, res) => {
+    try {
+        chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key"));
+        await chatbotBridge.recordChatbotHeartbeat();
+        res.json({ success: true, message: await chatbotBridge.claimNextMessage() });
+    } catch (error) {
+        res.status(error.status || 503).json({ success: false, message: "Chatbot bridge unavailable." });
+    }
+});
+
+app.post("/api/chatbot/bridge/heartbeat", async (req, res) => {
+    try {
+        chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key"));
+        await chatbotBridge.recordChatbotHeartbeat();
+        res.json({ success: true });
+    } catch (error) {
+        res.status(error.status || 503).json({ success: false, message: "Chatbot bridge unavailable." });
+    }
+});
+
+app.get("/api/chatbot/bridge/sessions/:sessionId/cart", async (req, res) => {
+    try { chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key")); res.json({ success: true, cart: await chatbotBridge.getSessionCart(req.params.sessionId) }); }
+    catch (error) { res.status(error.status || 503).json({ success: false, message: "Session cart unavailable." }); }
+});
+app.post("/api/chatbot/bridge/sessions/:sessionId/cart/actions", async (req, res) => {
+    try { chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key")); res.json({ success: true, cart: await chatbotBridge.mutateSessionCart(req.params.sessionId, req.body) }); }
+    catch (error) { res.status(error.status || 503).json({ success: false, message: "Session cart unavailable." }); }
+});
+
+app.post("/api/chatbot/bridge/messages/:requestId/complete", async (req, res) => {
+    try {
+        chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key"));
+        await chatbotBridge.completeMessage(req.params.requestId, req.body?.answer, req.body?.error, req.body?.transcript, req.body?.action, req.body?.actions);
+        res.json({ success: true });
+    } catch (error) {
+        res.status(error.status || 503).json({ success: false, message: "Chatbot bridge unavailable." });
+    }
+});
+
+app.post("/api/chatbot/bridge/speaker-jobs", async (req, res) => {
+    try {
+        chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key"));
+        res.status(202).json({ success: true, jobId: await chatbotBridge.enqueueLocalSpeech(req.body?.text) });
+    } catch (error) {
+        res.status(error.status || 503).json({ success: false, message: "Speaker queue unavailable." });
+    }
+});
+
+app.get("/api/chatbot/bridge/speaker-jobs/:jobId", async (req, res) => {
+    try {
+        chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key"));
+        res.json({ success: true, job: await chatbotBridge.getSpeakerJob(req.params.jobId) });
+    } catch (error) {
+        res.status(error.status || 503).json({ success: false, message: "Speaker queue unavailable." });
+    }
+});
 
 
 // ==========================================

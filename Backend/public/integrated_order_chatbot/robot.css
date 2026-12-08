@@ -1,0 +1,47 @@
+/* Lightweight SVG robot states. State changes come from MockBankAssistantUI.setState(). */
+.robot-avatar,.assistant-robot{overflow:visible}
+.robot-antenna,.robot-ear{fill:none;stroke:#3985c9;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.robot-antenna-tip{fill:#f4a847;transform-box:fill-box;transform-origin:center}
+.robot-head{fill:#fff;stroke:#3985c9;stroke-width:3}
+.robot-eye{fill:#253c5c;transform-box:fill-box;transform-origin:center;animation:robot-blink 5.2s infinite}
+.robot-eye-right{animation-delay:.08s}
+.robot-cheek{fill:none;stroke:#f3a49a;stroke-width:2;stroke-linecap:round;opacity:.8}
+.robot-mouth{fill:none;stroke:#e38168;stroke-width:2.5;stroke-linecap:round;transform-box:fill-box;transform-origin:center}
+.robot-mouth-open{fill:#dc7967;opacity:0;transform-box:fill-box;transform-origin:center}
+.robot-body{fill:#d8eaff;stroke:#3985c9;stroke-width:2.5;stroke-linejoin:round}
+.robot-chest{fill:#f4a847;rx:2}
+.robot-avatar{animation:robot-idle 3.4s ease-in-out infinite}
+.assistant-robot{width:100%;height:100%;overflow:visible}
+.assistant-panel[data-robot-state="idle"] .assistant-robot{animation:robot-idle 3.4s ease-in-out infinite}
+.assistant-panel[data-robot-state="listening"] .assistant-robot{animation:robot-listen 1.3s ease-in-out infinite}
+.assistant-panel[data-robot-state="listening"] .robot-antenna-tip{animation:robot-listen-pulse .8s ease-in-out infinite alternate;fill:#f2a643}
+.assistant-panel[data-robot-state="listening"] .robot-eye{fill:#45a5dc}
+.assistant-panel[data-robot-state="thinking"] .assistant-robot{animation:robot-thinking 1.8s ease-in-out infinite}
+.assistant-panel[data-robot-state="thinking"] .robot-eye-left{animation:robot-look 1.4s ease-in-out infinite alternate}
+.assistant-panel[data-robot-state="thinking"] .robot-eye-right{animation:robot-look 1.4s ease-in-out infinite alternate-reverse}
+.assistant-panel[data-robot-state="thinking"] .robot-antenna-tip{animation:robot-think-pulse .55s ease-in-out infinite alternate}
+.assistant-panel[data-robot-state="speaking"] .assistant-robot{animation:robot-speak-bob .65s ease-in-out infinite alternate}
+.assistant-panel[data-robot-state="speaking"] .robot-mouth{animation:robot-mouth-move .24s ease-in-out infinite alternate}
+.assistant-panel[data-robot-state="speaking"] .robot-mouth-open{animation:robot-mouth-open .24s ease-in-out infinite alternate}
+.assistant-panel[data-robot-state="speaking"] .robot-chest{fill:#62b8df}
+.assistant-panel[data-robot-state="error"] .assistant-robot{animation:robot-error .5s ease-in-out 2}
+.assistant-panel[data-robot-state="error"] .robot-head,.assistant-panel[data-robot-state="error"] .robot-body{stroke:#d9655c}
+.assistant-panel[data-robot-state="error"] .robot-antenna-tip{fill:#d9655c}
+.assistant-launcher[data-robot-state="listening"] .robot-antenna-tip{animation:robot-listen-pulse .8s ease-in-out infinite alternate}
+.assistant-launcher[data-robot-state="speaking"] .robot-mouth{animation:robot-mouth-move .24s ease-in-out infinite alternate}
+.assistant-launcher[data-robot-state="speaking"] .robot-mouth-open{animation:robot-mouth-open .24s ease-in-out infinite alternate}
+.assistant-launcher[data-robot-state="thinking"] .robot-eye-left{animation:robot-look 1.4s ease-in-out infinite alternate}
+.assistant-launcher[data-robot-state="error"] .robot-head{stroke:#d9655c}
+
+@keyframes robot-blink{0%,44%,48%,100%{transform:scaleY(1)}46%{transform:scaleY(.12)}}
+@keyframes robot-idle{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+@keyframes robot-listen{0%,100%{transform:scale(1)}50%{transform:scale(1.035)}}
+@keyframes robot-listen-pulse{to{transform:scale(1.55);filter:drop-shadow(0 0 3px #f4a847)}}
+@keyframes robot-thinking{0%,100%{transform:rotate(0)}35%{transform:rotate(3deg)}70%{transform:rotate(-3deg)}}
+@keyframes robot-look{to{transform:translate(2px,-1px)}}
+@keyframes robot-think-pulse{to{fill:#62b8df;transform:scale(1.35)}}
+@keyframes robot-speak-bob{to{transform:translateY(-1px) scale(1.015)}}
+@keyframes robot-mouth-move{to{transform:scaleY(.45)}}
+@keyframes robot-mouth-open{from{opacity:.05;transform:scaleY(.3)}to{opacity:1;transform:scaleY(1.5)}}
+@keyframes robot-error{25%{transform:rotate(-5deg)}75%{transform:rotate(5deg)}}
+@media(prefers-reduced-motion:reduce){.robot-avatar,.assistant-robot,.robot-eye,.robot-antenna-tip,.robot-mouth,.robot-mouth-open{animation:none!important}}

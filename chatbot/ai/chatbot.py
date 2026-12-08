@@ -1,5 +1,7 @@
 
 import json
+import hashlib
+from collections import OrderedDict
 
 from openai import OpenAI
 
@@ -18,6 +20,30 @@ class ChatBot:
 
         # Hành động để main.py xử lý sau khi AI trả lời.
         self.last_action = None
+        self.last_ui_actions = []
+        self.completed_web_requests = OrderedDict()
+
+    def _record_ui_action(self, action_type, **payload):
+        self.last_ui_actions.append({"type": action_type, **payload})
+
+    def observe_ui_action_results(self, results):
+        if not isinstance(results, list) or not results:
+            return
+        summary = [
+            {
+                "type": result.get("type"),
+                "success": result.get("success") is True,
+                "message": str(result.get("message", ""))[:160],
+                "summary": result.get("summary")
+            }
+            for result in results[:20]
+            if isinstance(result, dict)
+        ]
+        if summary:
+            self.conversation_history.append({
+                "role": "assistant",
+                "content": "Kết quả thực thi giao diện Web Order: " + json.dumps(summary, ensure_ascii=False)
+            })
 
     def _get_tools(self):
         return [
@@ -126,8 +152,9 @@ class ChatBot:
                 "type": "function",
                 "name": "place_order",
                 "description": (
-                    "Ghi nhận đơn lên Web Order/Firebase. Chỉ gọi khi người dùng "
-                    "đã yêu cầu đặt đơn và đã chọn bàn cùng phương thức thanh toán."
+                    "Xử lý yêu cầu đặt đơn sau khi khách xác nhận và chọn bàn "
+                    "cùng phương thức thanh toán. Trong phiên Web Order, chỉ mở "
+                    "bước xác nhận checkout; không tự tạo đơn."
                 ),
                 "parameters": {
                     "type": "object",
@@ -156,6 +183,10 @@ class ChatBot:
                 products = self.order_manager.search_products(
                     args["keyword"]
                 )
+                self._record_ui_action(
+                    "SEARCH_PRODUCT",
+                    keyword=args["keyword"]
+                )
 
                 return {
                     "success": True,
@@ -174,28 +205,59 @@ class ChatBot:
                 }
 
             if name == "add_item":
-                return self.order_manager.add_item(
+                result = self.order_manager.add_item(
                     product_id=args["product_id"],
                     quantity=args["quantity"],
                     note=args["note"]
                 )
+                if result.get("success"):
+                    self._record_ui_action(
+                        "ADD_TO_CART",
+                        productId=str(args["product_id"]),
+                        quantity=int(args["quantity"]),
+                        note=str(args["note"] or "")
+                    )
+                return result
 
             if name == "update_quantity":
-                return self.order_manager.update_quantity(
+                result = self.order_manager.update_quantity(
                     args["product_id"],
                     args["quantity"]
                 )
+                if result.get("success"):
+                    self._record_ui_action(
+                        "UPDATE_QUANTITY",
+                        productId=str(args["product_id"]),
+                        quantity=int(args["quantity"])
+                    )
+                return result
 
             if name == "remove_item":
-                return self.order_manager.remove_item(
+                result = self.order_manager.remove_item(
                     args["product_id"]
                 )
+                if result.get("success"):
+                    self._record_ui_action(
+                        "REMOVE_FROM_CART",
+                        productId=str(args["product_id"])
+                    )
+                return result
 
             if name == "view_cart":
+                self._record_ui_action("OPEN_CART")
+                self._record_ui_action("SHOW_ORDER_SUMMARY")
                 return self.order_manager.get_cart_summary()
 
             if name == "clear_cart":
-                return self.order_manager.clear_cart()
+                items = self.order_manager.get_cart()
+                result = self.order_manager.clear_cart()
+                if result.get("success"):
+                    for item in items:
+                        self._record_ui_action(
+                            "REMOVE_FROM_CART",
+                            productId=str(item["id"])
+                        )
+                return result
 
             if name == "prepare_checkout":
                 items = self.order_manager.get_checkout_items()
@@ -209,8 +271,11 @@ class ChatBot:
                 self.last_action = {
                     "type": "checkout",
                     "items": items,
-                    "total": self.order_manager.get_total()
+                    "total": self.order_manager.get_total(),
+                    "tableId": self.order_manager.table_id
                 }
+                self._record_ui_action("OPEN_CART")
+                self._record_ui_action("SHOW_ORDER_SUMMARY")
 
                 return {
                     "success": True,
@@ -220,10 +285,30 @@ class ChatBot:
                         "thanh toán."
                     ),
                     "items": items,
-                    "total": self.order_manager.get_total()
+                    "total": self.order_manager.get_total(),
+                    "tableId": self.order_manager.table_id
                 }
 
             if name == "place_order":
+                # Web sessions must complete the existing checkout page's
+                # explicit payment choice before the order API is called.
+                if self.order_manager.shared_session_id:
+                    cart = self.order_manager._shared_cart()
+                    table_id = str(args["table_id"])
+                    if not cart.get("items"):
+                        return {"success": False, "message": "Giỏ hàng đang trống."}
+                    if cart.get("tableId") != table_id:
+                        return {"success": False, "message": "Bàn được chọn không khớp với bàn trong Web Order. Vui lòng chọn lại bàn."}
+                    self.last_action = {"type": "checkout", "tableId": table_id, "paymentMethod": args["payment_method"]}
+                    self._record_ui_action("OPEN_CHECKOUT")
+                    return {
+                        "success": True,
+                        "status": "AWAITING_CUSTOMER_CONFIRMATION",
+                        "message": "Đã mở bước xác nhận đơn hàng. Chọn phương thức thanh toán trên Web Order để gửi đơn.",
+                        "tableId": table_id,
+                        "paymentMethod": args["payment_method"]
+                    }
+
                 result = self.order_manager.create_order(
                     table_id=args["table_id"],
                     payment_method=args["payment_method"]
@@ -261,12 +346,20 @@ class ChatBot:
                 "message": "Không thể thực hiện thao tác này."
             }
 
-    def ask(self, question):
+    def ask(self, question, request_id=None):
 
         if not question or not question.strip():
             return "Bạn chưa nói gì với tôi."
 
+        request_id = str(request_id or "")
+        if request_id and request_id in self.completed_web_requests:
+            cached = self.completed_web_requests[request_id]
+            self.last_action = cached["action"]
+            self.last_ui_actions = list(cached["actions"])
+            return cached["answer"]
+
         self.last_action = None
+        self.last_ui_actions = []
 
         self.conversation_history.append({
             "role": "user",
@@ -303,6 +396,18 @@ class ChatBot:
                 tool_outputs = []
 
                 for call in function_calls:
+                    try:
+                        canonical_arguments = json.dumps(
+                            json.loads(call.arguments), sort_keys=True, separators=(",", ":")
+                        )
+                    except (TypeError, ValueError):
+                        canonical_arguments = str(call.arguments)
+                    operation_id = hashlib.sha256(
+                        f"{request_id}:{call.name}:{canonical_arguments}".encode("utf-8")
+                    ).hexdigest() if request_id else None
+                    if hasattr(self.order_manager, "active_request_id"):
+                        self.order_manager.active_request_id = request_id
+                        self.order_manager.active_operation_id = operation_id
                     result = self._execute_tool(
                         call.name,
                         call.arguments
@@ -342,6 +447,16 @@ class ChatBot:
                 self.conversation_history[-self.max_history:]
             )
 
+            if request_id:
+                self.completed_web_requests[request_id] = {
+                    "answer": answer,
+                    "action": self.last_action,
+                    "actions": list(self.last_ui_actions)
+                }
+                self.completed_web_requests.move_to_end(request_id)
+                while len(self.completed_web_requests) > 100:
+                    self.completed_web_requests.popitem(last=False)
+
             return answer
 
         except Exception as error:
@@ -357,7 +472,17 @@ class ChatBot:
                 ):
                     self.conversation_history.pop()
 
-            return "Xin lỗi, hiện tại tôi chưa xử lý được yêu cầu."
+            answer = "Xin lỗi, hiện tại tôi chưa xử lý được yêu cầu."
+            if request_id:
+                self.completed_web_requests[request_id] = {
+                    "answer": answer,
+                    "action": self.last_action,
+                    "actions": list(self.last_ui_actions)
+                }
+                self.completed_web_requests.move_to_end(request_id)
+                while len(self.completed_web_requests) > 100:
+                    self.completed_web_requests.popitem(last=False)
+            return answer
 
     def reset(self):
         self.conversation_history.clear()

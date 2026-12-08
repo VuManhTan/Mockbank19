@@ -5,14 +5,14 @@ import uuid
 import unicodedata
 import requests
 
-from config import WEB_ORDER_API_URL
+from config import WEB_ORDER_API_URL, CHATBOT_BRIDGE_SECRET
 
 MENU_API_CONNECT_TIMEOUT = 10
 MENU_API_READ_TIMEOUT = 120  # Render Free can take about a minute to wake up.
 
 
 class OrderManager:
-    def __init__(self):
+    def __init__(self, shared_session_id=None):
         self.api_url = WEB_ORDER_API_URL
         self.menu = []
         self.menu_loaded_at = 0
@@ -23,6 +23,51 @@ class OrderManager:
         self.cart = {}
         # Giữ nguyên key nếu request timeout để retry không tạo đơn trùng.
         self.pending_order = None
+        self.shared_session_id = str(shared_session_id or "")
+        self.bridge_secret = CHATBOT_BRIDGE_SECRET
+        self.table_id = None
+        self.active_request_id = ""
+        self.active_operation_id = ""
+
+    def _shared_cart(self):
+        if not self.shared_session_id:
+            return None
+        if not self.bridge_secret:
+            raise RuntimeError("Chưa cấu hình CHATBOT_BRIDGE_SECRET cho đồng bộ giỏ hàng.")
+        response = requests.get(
+            f"{self.api_url}/api/chatbot/bridge/sessions/{self.shared_session_id}/cart",
+            headers={"X-Chatbot-Bridge-Key": self.bridge_secret},
+            timeout=(MENU_API_CONNECT_TIMEOUT, MENU_API_READ_TIMEOUT)
+        )
+        response.raise_for_status()
+        data = response.json()
+        if not data.get("success"):
+            raise RuntimeError(data.get("message", "Không tải được giỏ hàng phiên."))
+        cart = data["cart"]
+        self.cart = {str(item["id"]): item for item in cart.get("items", [])}
+        self.table_id = cart.get("tableId")
+        return cart
+
+    def _mutate_shared_cart(self, action):
+        if not self.shared_session_id:
+            return None
+        self._shared_cart()
+        if self.active_request_id and self.active_operation_id:
+            action = {**action, "requestId": self.active_request_id, "operationId": self.active_operation_id}
+        response = requests.post(
+            f"{self.api_url}/api/chatbot/bridge/sessions/{self.shared_session_id}/cart/actions",
+            json=action,
+            headers={"X-Chatbot-Bridge-Key": self.bridge_secret},
+            timeout=(MENU_API_CONNECT_TIMEOUT, MENU_API_READ_TIMEOUT)
+        )
+        response.raise_for_status()
+        data = response.json()
+        if not data.get("success"):
+            raise RuntimeError(data.get("message", "Không cập nhật được giỏ hàng phiên."))
+        cart = data["cart"]
+        self.cart = {str(item["id"]): item for item in cart.get("items", [])}
+        self.table_id = cart.get("tableId")
+        return cart
 
     @staticmethod
     def normalize(text):
@@ -157,6 +202,13 @@ class OrderManager:
                 "message": "Số lượng mỗi món phải từ 1 đến 99."
             }
 
+        if self.shared_session_id:
+            try:
+                cart = self._mutate_shared_cart({"type": "ADD_ITEM", "productId": str(product["id"]), "quantity": quantity, "note": str(note or "")})
+                return {"success": True, "message": f"Đã thêm {quantity} {product.get('name')} vào giỏ.", "cart": self.get_cart_summary(), "cartVersion": cart["version"]}
+            except (requests.RequestException, ValueError, RuntimeError) as error:
+                return {"success": False, "message": str(error) or "Không thể cập nhật giỏ hàng."}
+
         key = str(product["id"])
 
         current_quantity = self.cart.get(key, {}).get("quantity", 0)
@@ -191,6 +243,12 @@ class OrderManager:
         """Cập nhật số lượng món trong giỏ."""
         key = str(product_id)
 
+        if self.shared_session_id:
+            try:
+                self._shared_cart()
+            except (requests.RequestException, ValueError, RuntimeError) as error:
+                return {"success": False, "message": str(error) or "Không thể tải giỏ hàng."}
+
         if key not in self.cart:
             return {
                 "success": False,
@@ -211,6 +269,13 @@ class OrderManager:
                 "message": "Số lượng tối đa là 99."
             }
 
+        if self.shared_session_id:
+            try:
+                cart = self._mutate_shared_cart({"type": "SET_QUANTITY", "productId": key, "quantity": quantity})
+                return {"success": True, "message": "Đã cập nhật số lượng.", "cart": self.get_cart_summary(), "cartVersion": cart["version"]}
+            except (requests.RequestException, ValueError, RuntimeError) as error:
+                return {"success": False, "message": str(error) or "Không thể cập nhật giỏ hàng."}
+
         self.cart[key]["quantity"] = quantity
 
         return {
@@ -222,6 +287,14 @@ class OrderManager:
     def remove_item(self, product_id):
         """Xóa một món khỏi giỏ."""
         key = str(product_id)
+
+        if self.shared_session_id:
+            try:
+                existed = key in self.cart
+                self._mutate_shared_cart({"type": "REMOVE_ITEM", "productId": key})
+                return {"success": True, "message": "Đã xóa món khỏi giỏ hàng." if existed else "Món này không có trong giỏ hàng.", "cart": self.get_cart_summary()}
+            except (requests.RequestException, ValueError, RuntimeError) as error:
+                return {"success": False, "message": str(error) or "Không thể cập nhật giỏ hàng."}
 
         if key not in self.cart:
             return {
@@ -240,6 +313,11 @@ class OrderManager:
 
     def clear_cart(self):
         """Xóa toàn bộ giỏ hàng."""
+        if self.shared_session_id:
+            try:
+                self._mutate_shared_cart({"type": "CLEAR_CART"})
+            except (requests.RequestException, ValueError, RuntimeError) as error:
+                return {"success": False, "message": str(error) or "Không thể xóa giỏ hàng."}
         self.cart.clear()
         return {
             "success": True,
@@ -248,6 +326,9 @@ class OrderManager:
 
     def get_cart(self):
         """Trả về danh sách món trong giỏ."""
+        if self.shared_session_id:
+            try: self._shared_cart()
+            except (requests.RequestException, ValueError, RuntimeError) as error: print("[CART SYNC ERROR]", error)
         return list(self.cart.values())
 
     def get_total(self):
@@ -298,6 +379,7 @@ class OrderManager:
         Dữ liệu gửi sang Web Order.
         Backend sẽ tự kiểm tra lại giá theo Firebase.
         """
+        self.get_cart()
         return [
             {
                 "productId": item["id"],
@@ -309,6 +391,11 @@ class OrderManager:
 
     def create_order(self, table_id, payment_method):
         """Gửi đơn qua Web Order API; Render xác minh giá và lưu Firebase."""
+        if self.shared_session_id:
+            try:
+                self._mutate_shared_cart({"type": "SELECT_TABLE", "tableId": str(table_id)})
+            except (requests.RequestException, ValueError, RuntimeError) as error:
+                return {"success": False, "message": str(error) or "Không thể đồng bộ bàn."}
         if not self.cart:
             return {"success": False, "message": "Giỏ hàng đang trống."}
 
@@ -375,6 +462,9 @@ class OrderManager:
                 "paymentUrl": data.get("paymentUrl")
             }
 
+            if self.shared_session_id:
+                try: self._mutate_shared_cart({"type": "CLEAR_CART"})
+                except (requests.RequestException, ValueError, RuntimeError) as error: print("[CART CLEAR ERROR]", error)
             self.cart.clear()
             self.pending_order = None
             self.menu = []
