@@ -6,7 +6,7 @@
   ]);
   const storageKey = () => {
     try {
-      const key = new URLSearchParams(location.search).get('kiosk') === '1' ? 'mockbank-kiosk-chat-session' : 'mockbank-chat-session';
+      const key = 'mockbank-kiosk-chat-session';
       const session = JSON.parse(sessionStorage.getItem(key) || 'null');
       return `mockbank-ui-action-results:${session?.sessionId || 'current'}`;
     } catch { return 'mockbank-ui-action-results:current'; }

@@ -115,7 +115,7 @@ async function createSession() {
         status: "ACTIVE",
         createdAt: new Date(now).toISOString(),
         expiresAt: new Date(now + SESSION_TTL_MS).toISOString(),
-        cartItems: [], tableId: null, cartVersion: 0
+        cartItems: [], tableId: null, cartVersion: 0, historyVersion: 0, historyClearing: false
     });
     return { sessionId, sessionToken, expiresAt: new Date(now + SESSION_TTL_MS).toISOString(), availability };
 }
@@ -131,12 +131,13 @@ async function getKioskSession() {
     if (!active.exists) return null;
     const session = await sessions.doc(String(active.get("sessionId") || "")).get();
     if (!session.exists || session.get("status") !== "ACTIVE" || Date.parse(session.get("expiresAt") || "") <= Date.now()) return null;
-    return { sessionId: session.id };
+    return { sessionId: session.id, historyVersion: Number(session.get("historyVersion") || 0) };
 }
 
 async function beginTerminalTurn(sessionId, requestId, text) {
     const session = await sessions.doc(String(sessionId || "")).get();
     if (!session.exists || session.get("status") !== "ACTIVE" || Date.parse(session.get("expiresAt") || "") <= Date.now()) throw Object.assign(new Error("CHAT_SESSION_INVALID"), { status: 401 });
+    if (session.get("historyClearing")) throw Object.assign(new Error("CHAT_HISTORY_CLEARING"), { status: 409 });
     if (typeof requestId !== "string" || !/^[a-zA-Z0-9_-]{12,80}$/.test(requestId)) throw Object.assign(new Error("CHAT_REQUEST_ID_INVALID"), { status: 400 });
     const cleanText = String(text || "").trim().slice(0, MAX_TEXT_LENGTH);
     if (!cleanText) throw Object.assign(new Error("CHAT_MESSAGE_INVALID"), { status: 400 });
@@ -227,7 +228,51 @@ async function authorizeSession(sessionId, token) {
     if (!snapshot.exists || snapshot.get("status") !== "ACTIVE") return null;
     if (Date.parse(snapshot.get("expiresAt")) <= Date.now()) return null;
     if (!safeEqual(snapshot.get("tokenHash"), hash(token))) return null;
+    if (snapshot.get("historyClearing")) {
+        const error = new Error("CHAT_HISTORY_CLEARING");
+        error.status = 409;
+        throw error;
+    }
     return snapshot;
+}
+
+async function clearSessionHistory(sessionId, token) {
+    const authorized = await authorizeSession(sessionId, token);
+    if (!authorized) throw Object.assign(new Error("CHAT_SESSION_INVALID"), { status: 401 });
+    const sessionRef = sessions.doc(sessionId);
+    const historyVersion = await db.runTransaction(async transaction => {
+        const snapshot = await transaction.get(sessionRef);
+        if (!snapshot.exists || snapshot.get("status") !== "ACTIVE" || !safeEqual(snapshot.get("tokenHash"), hash(token))) {
+            throw Object.assign(new Error("CHAT_SESSION_INVALID"), { status: 401 });
+        }
+        if (snapshot.get("historyClearing")) throw Object.assign(new Error("CHAT_HISTORY_CLEARING"), { status: 409 });
+        const nextVersion = Number(snapshot.get("historyVersion") || 0) + 1;
+        transaction.update(sessionRef, {
+            historyClearing: true,
+            historyVersion: nextVersion,
+            historyClearedAt: new Date().toISOString()
+        });
+        return nextVersion;
+    });
+
+    try {
+        const [chatRequests, speakerJobs] = await Promise.all([
+            requests.where("sessionId", "==", sessionId).get(),
+            db.collection("speakerNotifications").where("sessionId", "==", sessionId).get()
+        ]);
+        const refs = [
+            ...chatRequests.docs.map(document => document.ref),
+            ...speakerJobs.docs.filter(document => document.get("type") === "CHATBOT").map(document => document.ref)
+        ];
+        for (let offset = 0; offset < refs.length; offset += 400) {
+            const batch = db.batch();
+            refs.slice(offset, offset + 400).forEach(ref => batch.delete(ref));
+            await batch.commit();
+        }
+        return { success: true, historyVersion, deletedCount: refs.length };
+    } finally {
+        await sessionRef.set({ historyClearing: false }, { merge: true });
+    }
 }
 
 async function enqueueMessage(sessionId, sessionToken, requestId, text, speak = true) {
@@ -272,6 +317,11 @@ async function enqueueMessage(sessionId, sessionToken, requestId, text, speak = 
     const now = new Date().toISOString();
     const actionContext = await lastActionContext(sessionId);
     await db.runTransaction(async transaction => {
+        const activeSession = await transaction.get(sessions.doc(sessionId));
+        if (!activeSession.exists || activeSession.get("status") !== "ACTIVE" || Date.parse(activeSession.get("expiresAt") || "") <= Date.now()) {
+            throw Object.assign(new Error("CHAT_SESSION_INVALID"), { status: 401 });
+        }
+        if (activeSession.get("historyClearing")) throw Object.assign(new Error("CHAT_HISTORY_CLEARING"), { status: 409 });
         const existing = await transaction.get(ref);
         if (existing.exists) {
             if (existing.get("sessionId") !== sessionId) {
@@ -344,6 +394,11 @@ async function enqueueAudio(sessionId, sessionToken, requestId, audio, speak = t
     const now = new Date().toISOString();
     const actionContext = await lastActionContext(sessionId);
     await db.runTransaction(async transaction => {
+        const activeSession = await transaction.get(sessions.doc(sessionId));
+        if (!activeSession.exists || activeSession.get("status") !== "ACTIVE" || Date.parse(activeSession.get("expiresAt") || "") <= Date.now()) {
+            throw Object.assign(new Error("CHAT_SESSION_INVALID"), { status: 401 });
+        }
+        if (activeSession.get("historyClearing")) throw Object.assign(new Error("CHAT_HISTORY_CLEARING"), { status: 409 });
         const existing = await transaction.get(ref);
         if (existing.exists) {
             if (existing.get("sessionId") !== sessionId) {
@@ -403,7 +458,12 @@ async function listMessages(sessionId, sessionToken) {
             updatedAt: value.updatedAt
         };
     }).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
-    return { messages, cart: await getSessionCart(sessionId, sessionToken), availability: await getAvailability() };
+    return {
+        messages,
+        historyVersion: Number(session.get("historyVersion") || 0),
+        cart: await getSessionCart(sessionId, sessionToken),
+        availability: await getAvailability()
+    };
 }
 
 async function recordUiActionResults(sessionId, sessionToken, requestId, results) {
@@ -488,6 +548,8 @@ async function claimNextMessage() {
             const current = await transaction.get(ref);
             if (!current.exists) return null;
             const value = current.data();
+            const sessionSnapshot = await transaction.get(sessions.doc(value.sessionId));
+            if (sessionSnapshot.exists && sessionSnapshot.get("historyClearing")) return null;
             const expiredLease = value.status === "PROCESSING" && Date.parse(value.leaseUntil || "") <= Date.now();
             if (value.status !== "PENDING" && !expiredLease) return null;
             if (Number(value.attempts || 0) >= MAX_ATTEMPTS) {
@@ -503,6 +565,7 @@ async function claimNextMessage() {
             return {
                 requestId: candidate.id,
                 sessionId: value.sessionId,
+                historyVersion: Number(sessionSnapshot.get("historyVersion") || 0),
                 kind: value.kind || "TEXT",
                 text: value.text,
             actionContext: value.actionContext || [],
@@ -604,6 +667,7 @@ module.exports = {
     enqueueMessage,
     enqueueAudio,
     listMessages,
+    clearSessionHistory,
     recordUiActionResults,
     cancelSessionAudio,
     claimNextMessage,

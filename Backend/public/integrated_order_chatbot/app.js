@@ -4,7 +4,7 @@
   const scrim = document.querySelector('#scrim');
   const rows = document.querySelector('#cart-items');
   const tableSelection = document.querySelector('#table-selection');
-  const chatSessionStorageKey = new URLSearchParams(location.search).get('kiosk') === '1' ? 'mockbank-kiosk-chat-session' : 'mockbank-chat-session';
+  const chatSessionStorageKey = 'mockbank-kiosk-chat-session';
   const menuView = document.querySelector('#menu-view');
   const money = amount => `${Number(amount).toLocaleString('vi-VN')} ₫`;
   const state = { products: [], cart: readCart(), filter: 'all', searchTerm: '', tableId: readTable(), cartVersion: -1 };

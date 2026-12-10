@@ -204,7 +204,8 @@ app.post("/api/chatbot/sessions/:sessionId/messages", async (req, res) => {
                 status === 401 ? "Phiên trò chuyện đã hết hạn. Hãy mở lại trợ lý." :
                 status === 429 ? "Trợ lý đang xử lý yêu cầu khác. Vui lòng đợi một chút." :
                     status === 400 ? "Nội dung trò chuyện không hợp lệ." :
-                        status === 409 ? "Mã yêu cầu đã được dùng cho phiên khác." :
+                error.message === "CHAT_HISTORY_CLEARING" ? "Đang xóa lịch sử trò chuyện. Vui lòng đợi một chút." :
+                    status === 409 ? "Mã yêu cầu đã được dùng cho phiên khác." :
                             "Chưa thể gửi nội dung đến trợ lý. Vui lòng thử lại."
         });
     }
@@ -229,7 +230,8 @@ app.post("/api/chatbot/sessions/:sessionId/audio", express.raw({ type: ["audio/w
                 status === 401 ? "Phiên trò chuyện đã hết hạn. Hãy mở lại trợ lý." :
                 status === 429 ? "Trợ lý đang xử lý yêu cầu khác. Vui lòng đợi một chút." :
                     status === 400 ? "Không đọc được đoạn ghi âm. Hãy nói lại nhé." :
-                        status === 409 ? "Mã yêu cầu đã được dùng cho phiên khác." :
+                        error.message === "CHAT_HISTORY_CLEARING" ? "Đang xóa lịch sử trò chuyện. Vui lòng đợi một chút." :
+                            status === 409 ? "Mã yêu cầu đã được dùng cho phiên khác." :
                             "Chưa thể gửi giọng nói đến trợ lý. Vui lòng thử lại."
         });
     }
@@ -242,6 +244,25 @@ app.get("/api/chatbot/sessions/:sessionId/messages", async (req, res) => {
         const status = error.status || 503;
         if (status >= 500) console.error("Không thể tải hội thoại chatbot:", error);
         res.status(status).json({ success: false, message: status === 401 ? "Phiên trò chuyện đã hết hạn." : "Chưa thể tải hội thoại." });
+    }
+});
+
+app.delete("/api/chatbot/sessions/:sessionId/messages", async (req, res) => {
+    try {
+        const result = await chatbotBridge.clearSessionHistory(
+            req.params.sessionId,
+            req.get("X-Chat-Session-Token")
+        );
+        res.json(result);
+    } catch (error) {
+        const status = error.status || 503;
+        if (status >= 500) console.error("Không thể xóa lịch sử chatbot:", error);
+        res.status(status).json({
+            success: false,
+            message: status === 401 ? "Phiên trò chuyện đã hết hạn." :
+                status === 409 ? "Đang xóa lịch sử. Vui lòng đợi một chút." :
+                    "Chưa thể xóa lịch sử trò chuyện. Vui lòng thử lại."
+        });
     }
 });
 

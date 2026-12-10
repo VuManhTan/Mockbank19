@@ -3,23 +3,22 @@
   const panel = document.querySelector('#assistant-panel');
   const closeButton = document.querySelector('#assistant-close');
   const minimizeButton = document.querySelector('#assistant-minimize');
-  const soundButton = document.querySelector('#assistant-sound');
+  const clearHistoryButton = document.querySelector('#assistant-clear-history');
   const status = document.querySelector('#assistant-status');
   const statusLabel = document.querySelector('#assistant-status-label');
-  const connectionLabel = document.querySelector('#assistant-connection-label');
   const conversation = document.querySelector('#assistant-conversation');
-  const micButton = document.querySelector('#assistant-mic');
-  const micLabel = document.querySelector('#assistant-mic-label');
-  const controlHint = document.querySelector('#assistant-control-hint');
   if (!launcher || !panel) return;
-  const IS_KIOSK = new URLSearchParams(location.search).get('kiosk') === '1';
-  const SESSION_KEY = IS_KIOSK ? 'mockbank-kiosk-chat-session' : 'mockbank-chat-session';
+  // This page is the fixed counter kiosk and shares its session with the Pi.
+  const IS_KIOSK = true;
+  const SESSION_KEY = 'mockbank-kiosk-chat-session';
+  const WELCOME_MESSAGE = 'Xin chào! Mình có thể giúp bạn tìm món và đặt hàng bằng giọng nói.';
   const renderedRequests = new Set();
   let session = null;
   let pollTimer = null;
   let pollInFlight = false;
   let sessionPromise = null;
   let appliedCartVersion = -1;
+  let historyVersion = null;
   const reportedActions = new Set();
 
   const states = {
@@ -70,6 +69,13 @@
     addMessage(kind, text, requestId);
   }
 
+  function resetConversationView() {
+    conversation.replaceChildren();
+    renderedRequests.clear();
+    reportedActions.clear();
+    addMessage('bot', WELCOME_MESSAGE);
+  }
+
   function setOpen(open) {
     panel.hidden = !open;
     panel.setAttribute('aria-hidden', String(!open));
@@ -103,14 +109,13 @@
     session = readSavedSession();
     if (session) return session;
     sessionPromise = (async () => {
-      const response = await apiFetch(IS_KIOSK ? '/api/chatbot/kiosk/sessions' : '/api/chatbot/sessions', { method: 'POST' });
+      const response = await apiFetch('/api/chatbot/kiosk/sessions', { method: 'POST' });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.message || 'Chưa thể kết nối trợ lý.');
       session = { sessionId: data.sessionId, sessionToken: data.sessionToken, expiresAt: data.expiresAt, availability: data.availability };
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
       await window.MockBankOrderUI?.bootstrapCart?.();
       const available = data.availability?.chatbotAvailable && data.availability?.speakerAvailable;
-      window.MockBankAssistantUI?.setConnection(Boolean(available), available ? 'Đã kết nối Raspberry Pi' : 'Raspberry Pi mất kết nối');
       return session;
     })().finally(() => { sessionPromise = null; });
     return sessionPromise;
@@ -120,11 +125,9 @@
     ensureSession().then(() => {
       if (session?.availability) {
         const available = session.availability.chatbotAvailable && session.availability.speakerAvailable;
-        window.MockBankAssistantUI?.setConnection(Boolean(available), available ? 'Đã kết nối Raspberry Pi' : 'Raspberry Pi mất kết nối');
         if (available && status.dataset.state === 'error') window.MockBankAssistantUI?.setState('idle');
       }
     }).catch(error => {
-      window.MockBankAssistantUI?.setConnection(false, 'Mất kết nối');
       window.MockBankAssistantUI?.setState('error', error.message || 'Chưa kết nối được với trợ lý');
     });
   }
@@ -139,12 +142,15 @@
       });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.message || 'Mất kết nối với trợ lý.');
+      const serverHistoryVersion = Number(data.historyVersion || 0);
+      if (historyVersion !== null && serverHistoryVersion > historyVersion) resetConversationView();
+      if (historyVersion !== null && serverHistoryVersion < historyVersion) return;
+      historyVersion = serverHistoryVersion;
       if (data.cart && Number(data.cart.version) > appliedCartVersion) {
         window.MockBankOrderUI?.applyRemoteCart?.(data.cart);
         appliedCartVersion = Number(data.cart.version);
       }
       const available = data.availability?.chatbotAvailable && data.availability?.speakerAvailable;
-      window.MockBankAssistantUI?.setConnection(Boolean(available), available ? 'Đã kết nối Raspberry Pi' : 'Raspberry Pi mất kết nối');
       let hasProcessing = false;
       let isSpeaking = false;
       let audioFailed = false;
@@ -184,9 +190,8 @@
       else if (!data.availability?.chatbotAvailable) window.MockBankAssistantUI?.setState('error', 'Trợ lý AI mất kết nối với Raspberry Pi.');
       else if (audioFailed || (!data.availability?.speakerAvailable && (data.messages || []).some(message => message.speak && ['PENDING', 'PREPARING', 'PROCESSING', 'CANCEL_REQUESTED'].includes(message.audioStatus)))) window.MockBankAssistantUI?.setState('error', 'Không kết nối được loa Raspberry Pi. Âm thanh không phát trên trình duyệt.');
       else if (hasProcessing) window.MockBankAssistantUI?.setState('thinking');
-      else if (status.dataset.state === 'thinking') window.MockBankAssistantUI?.setState('idle');
+      else if (status.dataset.state === 'thinking' || status.dataset.state === 'error') window.MockBankAssistantUI?.setState('idle');
     } catch (error) {
-      window.MockBankAssistantUI?.setConnection(false, 'Mất kết nối');
       window.MockBankAssistantUI?.setState('error', error.message || 'Chưa kết nối được với trợ lý');
     } finally {
       pollInFlight = false;
@@ -260,6 +265,27 @@
     } catch { /* Closing the overlay must not block or affect transaction audio. */ }
   }
 
+  async function clearHistory() {
+    if (!window.confirm('Xóa toàn bộ lịch sử trò chuyện đã lưu? Giỏ hàng và bàn hiện tại sẽ được giữ nguyên.')) return;
+    clearHistoryButton.disabled = true;
+    try {
+      const current = await ensureSession();
+      const response = await apiFetch(`/api/chatbot/sessions/${encodeURIComponent(current.sessionId)}/messages`, {
+        method: 'DELETE',
+        headers: { 'X-Chat-Session-Token': current.sessionToken }
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || 'Chưa thể xóa lịch sử trò chuyện.');
+      historyVersion = Number(data.historyVersion || 0);
+      resetConversationView();
+      window.MockBankAssistantUI?.setState('idle', 'Đã xóa lịch sử trò chuyện');
+    } catch (error) {
+      window.MockBankAssistantUI?.setState('error', error.message || 'Chưa thể xóa lịch sử trò chuyện.');
+    } finally {
+      clearHistoryButton.disabled = false;
+    }
+  }
+
   launcher.addEventListener('click', () => setOpen(panel.hidden));
   closeButton.addEventListener('click', () => setOpen(false));
   minimizeButton.addEventListener('click', () => {
@@ -267,26 +293,10 @@
     if (minimized) window.MockBankVoice?.cancel();
     minimizeButton.setAttribute('aria-label', minimized ? 'Mở rộng chatbot' : 'Thu nhỏ chatbot');
   });
-  soundButton.addEventListener('click', () => {
-    const enabled = soundButton.getAttribute('aria-pressed') !== 'false';
-    soundButton.setAttribute('aria-pressed', String(!enabled));
-    soundButton.setAttribute('aria-label', enabled ? 'Bật âm thanh' : 'Tắt âm thanh');
-    panel.dataset.soundEnabled = String(!enabled);
-  });
+  clearHistoryButton.addEventListener('click', clearHistory);
   window.MockBankAssistantUI = {
     setState,
     addMessage,
-    setConnection(connected, message) {
-      connectionLabel.textContent = message || (connected ? 'Đã kết nối' : 'Mất kết nối');
-      panel.classList.toggle('is-offline', !connected);
-    },
-    setMicAvailable(available, hint = '') {
-      micButton.disabled = !available;
-      micButton.classList.toggle('is-ready', available);
-      micButton.setAttribute('aria-label', available ? 'Bắt đầu nói' : 'Microphone chưa sẵn sàng');
-      micLabel.textContent = available ? 'Chạm để bắt đầu nói' : 'Điều khiển bằng giọng nói';
-      controlHint.textContent = hint || (available ? 'Nhấn micro rồi nói yêu cầu của bạn.' : 'Tính năng giọng nói sẽ sẵn sàng sau khi kết nối hệ thống.');
-    }
   };
   async function mutateCart(action) {
     const current = await ensureSession();

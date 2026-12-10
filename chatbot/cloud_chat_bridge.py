@@ -1,4 +1,4 @@
-"""Outbound bridge from the existing Hina chatbot to customer Web Order sessions."""
+"""Outbound bridge from Gokku to the counter Web Order session."""
 
 import json
 import os
@@ -87,7 +87,10 @@ class CloudChatBridge:
 
     def get_kiosk_session(self):
         result = self._request("/api/chatbot/bridge/kiosk/session")
-        return str((result or {}).get("sessionId") or "")
+        return {
+            "sessionId": str((result or {}).get("sessionId") or ""),
+            "historyVersion": int((result or {}).get("historyVersion") or 0)
+        }
 
     def begin_kiosk_turn(self, session_id, request_id, text):
         return self._request(

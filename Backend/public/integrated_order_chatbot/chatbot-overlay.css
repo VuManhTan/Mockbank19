@@ -4,3 +4,5 @@
 @media(max-height:520px) and (min-width:601px){.assistant-panel{height:calc(100dvh - 118px);min-height:0;bottom:96px}.assistant-header{height:56px}.assistant-status{height:38px}.assistant-conversation{padding-top:12px;padding-bottom:12px}.assistant-controls{min-height:62px}.assistant-mic-button{width:42px;height:42px}.assistant-audio-note{padding-bottom:7px}}
 @media(prefers-reduced-motion:reduce){.assistant-launcher-glow,.robot-eye,.assistant-status-orb,.assistant-wave i{animation:none!important}.assistant-panel,.assistant-launcher{transition:none}}
 .assistant-mic-button.is-ready{background:#4389c8;color:#fff;cursor:pointer;box-shadow:0 5px 14px #4389c833}.assistant-mic-button.is-ready:hover{background:#3478b6}.assistant-mic-button.is-recording{background:#df6b62;color:#fff;animation:status-pulse .9s infinite}.assistant-mic-button:disabled{opacity:.65}
+.assistant-icon-button svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.assistant-icon-button:disabled{opacity:.55;cursor:wait}

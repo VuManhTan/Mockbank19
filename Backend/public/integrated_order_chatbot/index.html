@@ -21,14 +21,12 @@
     <section class="table-selection" id="table-selection">
       <p class="eyebrow">CHÀO MỪNG BẠN ĐẾN VỚI GÓC BẾP IUH</p>
       <h1>Chọn bàn của bạn</h1>
-      <p class="section-lead">Chọn bàn trước để bắt đầu gọi món. Chúng tôi sẽ mang món đến đúng chỗ bạn ngồi.</p>
       <div class="table-grid">
         <button class="table-choice" data-table="01" type="button"><span class="table-icon"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 18h30M13 18v17m22-17v17M9 35h30M5 11h5v9H5zm33 0h5v9h-5z"/></svg></span><strong>Bàn 01</strong><small>Chọn bàn này</small></button>
         <button class="table-choice" data-table="02" type="button"><span class="table-icon"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 18h30M13 18v17m22-17v17M9 35h30M5 11h5v9H5zm33 0h5v9h-5z"/></svg></span><strong>Bàn 02</strong><small>Chọn bàn này</small></button>
         <button class="table-choice" data-table="03" type="button"><span class="table-icon"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 18h30M13 18v17m22-17v17M9 35h30M5 11h5v9H5zm33 0h5v9h-5z"/></svg></span><strong>Bàn 03</strong><small>Chọn bàn này</small></button>
         <button class="table-choice" data-table="04" type="button"><span class="table-icon"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 18h30M13 18v17m22-17v17M9 35h30M5 11h5v9H5zm33 0h5v9h-5z"/></svg></span><strong>Bàn 04</strong><small>Chọn bàn này</small></button>
       </div>
-      <div class="table-note"><span>✳</span> Chọn bàn xong, bạn có thể gọi thêm món bất cứ lúc nào.</div>
     </section>
 
     <section class="menu-view" id="menu-view" hidden>
@@ -39,7 +37,6 @@
         <div class="product-grid" id="product-grid" aria-live="polite"><div class="loading">Đang tải thực đơn…</div></div>
       </section>
     </section>
-    <footer class="closing"><span class="closing-star">✳</span><p>Bữa ăn ngon bắt đầu từ<br><em>một lựa chọn vui.</em></p><span class="closing-small">GÓC BẾP IUH · NẤU TƯƠI MỖI NGÀY</span></footer>
   </main>
 
   <div class="scrim" id="scrim"></div>
@@ -52,7 +49,7 @@
   <div class="toast" id="toast" role="status"></div>
   <link rel="stylesheet" href="/integrated_order_chatbot/chatbot-overlay.css">
   <link rel="stylesheet" href="/integrated_order_chatbot/robot.css">
-  <button class="assistant-launcher" id="assistant-launcher" data-robot-state="idle" type="button" aria-label="Mở MockBank AI Assistant" aria-controls="assistant-panel" aria-expanded="false">
+  <button class="assistant-launcher" id="assistant-launcher" data-robot-state="idle" type="button" aria-label="Mở chatbot Gokku" aria-controls="assistant-panel" aria-expanded="false">
     <span class="assistant-launcher-glow" aria-hidden="true"></span>
     <svg class="robot-avatar" viewBox="0 0 100 100" role="img" aria-label="Robot trợ lý AI">
       <path class="robot-antenna" d="M50 12v9"/><circle class="robot-antenna-tip" cx="50" cy="9" r="4"/>
@@ -69,9 +66,10 @@
     <header class="assistant-header">
       <div class="assistant-brand">
         <span class="assistant-mini-avatar" aria-hidden="true"><svg class="assistant-robot" viewBox="0 0 100 100"><path class="robot-antenna" d="M50 12v9"/><circle class="robot-antenna-tip" cx="50" cy="9" r="4"/><rect class="robot-head" x="19" y="22" width="62" height="51" rx="20"/><path class="robot-ear" d="M19 41h-5v14h5m62-14h5v14h-5"/><ellipse class="robot-eye robot-eye-left" cx="38" cy="45" rx="4" ry="5"/><ellipse class="robot-eye robot-eye-right" cx="62" cy="45" rx="4" ry="5"/><path class="robot-cheek" d="M28 54h7m30 0h7"/><path class="robot-mouth" d="M41 59q9 7 18 0"/><ellipse class="robot-mouth-open" cx="50" cy="59" rx="5" ry="1"/><path class="robot-body" d="M33 75h34l8 15H25z"/><path class="robot-chest" d="M45 80h10v7H45z"/></svg></span>
-        <div><strong id="assistant-title">MockBank AI Assistant</strong><span class="assistant-connection"><i></i><span id="assistant-connection-label">Sẵn sàng hỗ trợ</span></span></div>
+        <div><strong id="assistant-title">Gokku</strong></div>
       </div>
       <div class="assistant-window-actions">
+        <button class="assistant-icon-button" id="assistant-clear-history" type="button" aria-label="Xóa lịch sử trò chuyện" title="Xóa lịch sử trò chuyện"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-.8 13H6.8L6 7m4 4v5m4-5v5"/></svg></button>
         <button class="assistant-icon-button" id="assistant-minimize" type="button" aria-label="Thu nhỏ chatbot">−</button>
         <button class="assistant-icon-button" id="assistant-close" type="button" aria-label="Đóng chatbot">×</button>
       </div>
@@ -84,19 +82,10 @@
     <div class="assistant-conversation" id="assistant-conversation" aria-live="polite" aria-label="Lịch sử hội thoại">
       <article class="assistant-message assistant-message-bot"><span class="assistant-message-avatar" aria-hidden="true">✦</span><p>Xin chào! Mình có thể giúp bạn tìm món và đặt hàng bằng giọng nói.</p></article>
     </div>
-    <footer class="assistant-controls">
-      <button class="assistant-mic-button" id="assistant-mic" type="button" aria-label="Bắt đầu nói" disabled>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8"/></svg>
-      </button>
-      <div class="assistant-control-copy"><strong id="assistant-mic-label">Điều khiển bằng giọng nói</strong><span id="assistant-control-hint">Tính năng giọng nói sẽ sẵn sàng sau khi kết nối hệ thống.</span></div>
-      <button class="assistant-sound-button" id="assistant-sound" type="button" aria-label="Bật hoặc tắt âm thanh" aria-pressed="true" title="Âm thanh sẽ phát qua loa Raspberry Pi">♫</button>
-    </footer>
-    <p class="assistant-audio-note">Âm thanh chatbot phát qua loa của cửa hàng.</p>
   </section>
   <script src="/api-client.js?v=20261126-1"></script>
   <script src="/integrated_order_chatbot/app.js?v=20261126-2" defer></script>
   <script src="/integrated_order_chatbot/chatbot-overlay.js" defer></script>
   <script src="/integrated_order_chatbot/ui-action-controller.js" defer></script>
-  <script src="/integrated_order_chatbot/voice-manager.js" defer></script>
 </body>
 </html>
