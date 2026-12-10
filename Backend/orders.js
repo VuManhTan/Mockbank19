@@ -210,6 +210,13 @@ function isManualReviewEligible(order) {
     return true;
 }
 
+function isManualFailureEligible(order) {
+    if (!order || !["QR", "CASH"].includes(order.paymentMethod) || (order.paymentStatus || "PENDING") !== "PENDING") return false;
+    const excluded = ["CANCELLED", "CANCELED", "PROCESSING", "COMPLETED", "DONE"];
+    if (order.status === "PAID" || excluded.includes(String(order.status || "").toUpperCase()) || excluded.includes(String(order.orderStatus || "").toUpperCase())) return false;
+    return true;
+}
+
 async function getOrderPaymentHistory(orderId) {
     const snapshot = await db.collection("orderPaymentHistory").where("orderId", "==", String(orderId)).get();
     return snapshot.docs.map(document => document.data()).sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
@@ -265,7 +272,8 @@ async function confirmManualPayment(orderId, { action, reason, verifiedEvidence,
         ]);
         if (!orderSnapshot.exists) throw new Error("Không tìm thấy đơn hàng.");
         const order = orderSnapshot.data();
-        if (!isManualReviewEligible(order)) {
+        const eligible = action === "FAILED" ? isManualFailureEligible(order) : isManualReviewEligible(order);
+        if (!eligible) {
             if (order.paymentStatus === "PAID" || order.status === "PAID") throw new Error("Giao dịch đã được xác nhận thanh toán thành công.");
             if (order.paymentStatus === "FAILED") throw new Error("Đơn hàng đã được nhân viên xử lý. Tải lại để xem trạng thái mới nhất.");
             throw new Error("Đơn hàng chưa đủ điều kiện xác nhận thủ công.");
@@ -273,7 +281,7 @@ async function confirmManualPayment(orderId, { action, reason, verifiedEvidence,
 
         const matchingTransaction = bankTransactionsSnapshot.docs.map(document => document.data()).find(item => matchingOrderBankTransfer(item, order)) || null;
         const settlement = settlementSnapshot.exists ? settlementSnapshot.data() : null;
-        if (action === "FAILED" && (matchingTransaction || ["PENDING", "COMPLETED"].includes(settlement?.status))) {
+        if (action === "FAILED" && order.paymentMethod === "QR" && (matchingTransaction || ["PENDING", "COMPLETED"].includes(settlement?.status))) {
             throw new Error("Đã phát hiện giao dịch MockBank phù hợp đang xử lý hoặc thành công. Không thể xác nhận thất bại; hãy chờ webhook hoặc xác minh giao dịch thành công.");
         }
         let settlementHistorySnapshots = [];
@@ -378,4 +386,4 @@ async function recordPayment(orderId, transaction) {
     });
 }
 
-module.exports = { getProducts, createProduct, updateProduct, deleteProduct, createOrder, getOrderById, getOrderByToken, getAllOrders, getOrdersByCustomerId, isManualReviewEligible, getOrderPaymentHistory, getManualPaymentReview, confirmManualPayment, recordPayment, recordCashPayment, publicOrder };
+module.exports = { getProducts, createProduct, updateProduct, deleteProduct, createOrder, getOrderById, getOrderByToken, getAllOrders, getOrdersByCustomerId, isManualReviewEligible, isManualFailureEligible, getOrderPaymentHistory, getManualPaymentReview, confirmManualPayment, recordPayment, recordCashPayment, publicOrder };

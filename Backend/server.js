@@ -29,6 +29,7 @@ const {
     getAllOrders,
     getOrdersByCustomerId,
     isManualReviewEligible,
+    isManualFailureEligible,
     getManualPaymentReview,
     confirmManualPayment,
     recordPayment,
@@ -1055,7 +1056,8 @@ app.get("/api/admin/orders", requireAdminApi, async (req, res) => {
             success: true,
             orders: orders.map(order => ({
                 ...order,
-                manualPaymentReviewEligible: isManualReviewEligible(order)
+                manualPaymentReviewEligible: isManualReviewEligible(order),
+                manualPaymentFailureEligible: isManualFailureEligible(order)
             }))
         });
     } catch (error) {
