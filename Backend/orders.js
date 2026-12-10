@@ -203,12 +203,11 @@ async function getOrdersByCustomerId(customerId) {
     return snapshot.docs.map(doc => publicOrder(doc.data())).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-function isManualReviewEligible(order, now, delayMs) {
+function isManualReviewEligible(order) {
     if (!order || order.paymentMethod !== "QR" || (order.paymentStatus || "PENDING") !== "PENDING") return false;
     const excluded = ["CANCELLED", "CANCELED", "PROCESSING", "COMPLETED", "DONE"];
     if (order.status === "PAID" || excluded.includes(String(order.status || "").toUpperCase()) || excluded.includes(String(order.orderStatus || "").toUpperCase())) return false;
-    const createdAt = Date.parse(order.paymentWaitingAt || order.createdAt || "");
-    return Number.isFinite(createdAt) && now - createdAt > delayMs;
+    return true;
 }
 
 async function getOrderPaymentHistory(orderId) {
@@ -225,22 +224,18 @@ function matchingOrderBankTransfer(transaction, order) {
         && String(transaction.content || "") === `Thanh toan ${order.orderId}`;
 }
 
-async function getManualPaymentReview(orderId, delayMs) {
+async function getManualPaymentReview(orderId) {
     const order = await getOrderById(orderId);
     if (!order) return { error: "ORDER_NOT_FOUND" };
     const [history, bankTransactions] = await Promise.all([
         getOrderPaymentHistory(orderId),
         db.collection("bankTransactions").where("orderId", "==", String(orderId)).get()
     ]);
-    const now = Date.now();
-    const waitingSince = Date.parse(order.paymentWaitingAt || order.createdAt || "");
     const matched = bankTransactions.docs.map(document => document.data()).find(transaction => matchingOrderBankTransfer(transaction, order)) || null;
     return {
         order: publicOrder(order),
         history,
-        eligible: isManualReviewEligible(order, now, delayMs),
-        delayMs,
-        waitedMs: Number.isFinite(waitingSince) ? Math.max(0, now - waitingSince) : 0,
+        eligible: isManualReviewEligible(order),
         matchingBankTransaction: matched ? {
             transactionId: matched.transactionId || null,
             amount: Number(matched.amount),
@@ -251,7 +246,7 @@ async function getManualPaymentReview(orderId, delayMs) {
     };
 }
 
-async function confirmManualPayment(orderId, { action, reason, verifiedEvidence, actor, delayMs }) {
+async function confirmManualPayment(orderId, { action, reason, verifiedEvidence, actor }) {
     if (!["PAID", "FAILED"].includes(action)) throw new Error("Trạng thái xác nhận không hợp lệ.");
     const failureReason = String(reason || "").trim();
     if (action === "FAILED" && (failureReason.length < 5 || failureReason.length > 500)) throw new Error("Vui lòng nhập lý do thất bại từ 5 đến 500 ký tự.");
@@ -270,7 +265,7 @@ async function confirmManualPayment(orderId, { action, reason, verifiedEvidence,
         ]);
         if (!orderSnapshot.exists) throw new Error("Không tìm thấy đơn hàng.");
         const order = orderSnapshot.data();
-        if (!isManualReviewEligible(order, Date.now(), delayMs)) {
+        if (!isManualReviewEligible(order)) {
             if (order.paymentStatus === "PAID" || order.status === "PAID") throw new Error("Giao dịch đã được xác nhận thanh toán thành công.");
             if (order.paymentStatus === "FAILED") throw new Error("Đơn hàng đã được nhân viên xử lý. Tải lại để xem trạng thái mới nhất.");
             throw new Error("Đơn hàng chưa đủ điều kiện xác nhận thủ công.");

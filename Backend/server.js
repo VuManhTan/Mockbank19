@@ -82,7 +82,6 @@ const app = express();
 app.set("trust proxy", 1);
 
 const PORT = Number(process.env.PORT) || 4000;
-const MANUAL_PAYMENT_REVIEW_DELAY_MS = Math.max(1000, Number.parseInt(process.env.MANUAL_PAYMENT_REVIEW_DELAY_MS, 10) || 5 * 60 * 1000);
 
 
 // ==========================================
@@ -1054,10 +1053,9 @@ app.get("/api/admin/orders", requireAdminApi, async (req, res) => {
         const orders = await getAllOrders();
         res.json({
             success: true,
-            manualPaymentReviewDelayMs: MANUAL_PAYMENT_REVIEW_DELAY_MS,
             orders: orders.map(order => ({
                 ...order,
-                manualPaymentReviewEligible: isManualReviewEligible(order, Date.now(), MANUAL_PAYMENT_REVIEW_DELAY_MS)
+                manualPaymentReviewEligible: isManualReviewEligible(order)
             }))
         });
     } catch (error) {
@@ -1068,7 +1066,7 @@ app.get("/api/admin/orders", requireAdminApi, async (req, res) => {
 
 app.get("/api/admin/orders/:id/payment-review", requireAdminApi, async (req, res) => {
     try {
-        const review = await getManualPaymentReview(req.params.id, MANUAL_PAYMENT_REVIEW_DELAY_MS);
+        const review = await getManualPaymentReview(req.params.id);
         if (review.error === "ORDER_NOT_FOUND") return res.status(404).json({ success: false, message: "Không tìm thấy đơn hàng." });
         res.json({ success: true, ...review });
     } catch (error) {
@@ -1084,7 +1082,6 @@ app.post("/api/admin/orders/:id/payment-review", requireAdminApi, async (req, re
             reason: req.body?.reason,
             verifiedEvidence: req.body?.verifiedEvidence,
             actor: req.auth.data,
-            delayMs: MANUAL_PAYMENT_REVIEW_DELAY_MS
         });
         if (result.order.paymentStatus === "PAID" && process.env.TTS_MODE !== "queue") {
             await speakTransaction({
