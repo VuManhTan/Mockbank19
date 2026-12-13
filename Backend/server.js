@@ -1497,6 +1497,10 @@ app.post(
             if (paymentResult.error) {
                 const status = paymentResult.error === "ORDER_NOT_FOUND" ? 404 : 409;
                 return res.status(status).json({ success: false, message: paymentResult.error });
+                const message = paymentResult.error === "ORDER_ALREADY_PAID"
+                    ? "Đơn hàng đã được thanh toán."
+                    : paymentResult.error;
+                return res.status(status).json({ success: false, message });
             }
             const updatedOrder = paymentResult.order;
 
