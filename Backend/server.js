@@ -1496,9 +1496,8 @@ app.post(
             const paymentResult = await recordPayment(order.orderId, transaction);
             if (paymentResult.error) {
                 const status = paymentResult.error === "ORDER_NOT_FOUND" ? 404 : 409;
-                return res.status(status).json({ success: false, message: paymentResult.error });
                 const message = paymentResult.error === "ORDER_ALREADY_PAID"
-                    ? "Đơn hàng đã được thanh toán."
+                    ? "Trùng mã giao dịch"
                     : paymentResult.error;
                 return res.status(status).json({ success: false, message });
             }
