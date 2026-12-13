@@ -1106,9 +1106,9 @@ app.post("/api/admin/orders/:id/payment-review", requireAdminApi, async (req, re
 app.post("/api/admin/orders/:id/cash-payment", requireAdminApi, async (req, res) => {
     try {
         const result = await recordCashPayment(req.params.id, req.auth.data);
-        if (result.error === "ORDER_NOT_FOUND") return res.status(404).json({ success: false, message: "Không tìm thấy đơn hàng." });
-        if (result.error === "CASH_NOT_SELECTED") return res.status(400).json({ success: false, message: "Đơn hàng không chọn thanh toán tiền mặt." });
-        if (result.error === "ORDER_ALREADY_PAID") return res.status(409).json({ success: false, message: "Đơn hàng đã được thanh toán." });
+        if (result.error === "Không tìm thấy đơn hàngD") return res.status(404).json({ success: false, message: "Không tìm thấy đơn hàng." });
+        if (result.error === "Đơn hàng không thanh toán tiền mặt") return res.status(400).json({ success: false, message: "Đơn hàng không chọn thanh toán tiền mặt." });
+        if (result.error === "Trùng mã giao dịch") return res.status(409).json({ success: false, message: "Đơn hàng đã được thanh toán." });
         res.json({ success: true, order: result.order });
     } catch (error) {
         console.error("Lỗi xác nhận tiền mặt:", error);
@@ -1340,7 +1340,7 @@ app.post(
             const providedBytes = Buffer.from(providedSecret);
             const expectedBytes = Buffer.from(webhookSecret);
             if (providedBytes.length !== expectedBytes.length || !crypto.timingSafeEqual(providedBytes, expectedBytes)) {
-                return res.status(401).json({ success: false, message: "Webhook authentication failed." });
+                return res.status(401).json({ success: false, message: "Xác thực Webhook thất bại" });
             }
 
             const transaction =
