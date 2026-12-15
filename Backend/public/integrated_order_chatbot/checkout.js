@@ -98,9 +98,9 @@
   }
   function startPolling() { clearInterval(poll); poll = setInterval(refreshOrder, 4000); }
   function applyRemoteCart(cart) {
-    if (!validDraft({ tableId: cart?.tableId, items: cart?.items })) return;
+    if (!cart || !Array.isArray(cart.items)) return;
     draft = {
-      tableId: String(cart.tableId),
+      tableId: String(cart.tableId || ''),
       items: cart.items.map(item => ({ id: String(item.id), name: item.name, price: Number(item.price), quantity: Number(item.quantity), note: String(item.note || '') }))
     };
     sessionStorage.setItem('moc-checkout-draft', JSON.stringify(draft));
