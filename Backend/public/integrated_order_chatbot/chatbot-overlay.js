@@ -297,6 +297,15 @@
   window.MockBankAssistantUI = {
     setState,
     addMessage,
+    setMicAvailable(available, message) {
+      const mic = document.querySelector('#assistant-mic');
+      const hint = document.querySelector('#assistant-control-hint');
+      if (mic) {
+        mic.disabled = !available;
+        mic.classList.toggle('is-ready', Boolean(available));
+      }
+      if (hint && message) hint.textContent = message;
+    },
   };
   async function mutateCart(action) {
     const current = await ensureSession();

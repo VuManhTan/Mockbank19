@@ -42,6 +42,10 @@ The queue prevents webhook retries from enqueuing a second notification for the 
 
 The same Pi Speaker Worker also processes Web chatbot TTS jobs from `speakerNotifications`. It runs the existing `scripts/speak.py` player for both job types, protects the output with a Firestore device lease, and chooses waiting transaction notifications before Web chatbot speech. Keep a single worker service running on the Pi. Web chatbot responses use the backend bridge and Speaker Worker. The original local wake-word assistant keeps its `chatbot/audio/speaker.py` TTS path; both playback paths use `/tmp/mockbank-audio-device.lock` (`flock`) to avoid simultaneous access to the Pi output device. Configure the same `CHATBOT_BRIDGE_SECRET` on the backend and in `chatbot/.env`; do not expose it to Web Order.
 
+## Thời gian phát thông báo
+
+The Raspberry Pi prints the current Vietnam time when spoken audio begins. The Speaker Worker labels Web Order chatbot replies as `[CHATBOT]` and QR payment announcements as `[QR]`; the local wake-word chatbot also prints `[CHATBOT]`. These are clock readings only; no elapsed latency is calculated.
+
 ## Persistent Mock Bank data
 
 The demo accounts are stored in `bankAccounts` and `bankTransactions` in Firestore now. On first use, the original demo accounts are inserted if missing; subsequent logins do not reset their balances. Existing in-memory balances from before this change cannot be recovered after the old process has stopped.

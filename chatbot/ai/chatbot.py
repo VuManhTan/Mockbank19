@@ -1,7 +1,11 @@
 
 import json
 import hashlib
+import re
+import unicodedata
+from datetime import datetime
 from collections import OrderedDict
+from zoneinfo import ZoneInfo
 
 from openai import OpenAI
 
@@ -25,6 +29,77 @@ class ChatBot:
 
     def _record_ui_action(self, action_type, **payload):
         self.last_ui_actions.append({"type": action_type, **payload})
+
+    @staticmethod
+    def _normalize_intent(text):
+        text = unicodedata.normalize("NFD", text.lower().replace("đ", "d"))
+        text = "".join(char for char in text if unicodedata.category(char) != "Mn")
+        return re.sub(r"[^a-z0-9]+", " ", text).strip()
+
+    def _handle_navigation_shortcut(self, question, request_id):
+        """Handle common global navigation commands without an LLM round trip."""
+        normalized = self._normalize_intent(question)
+        table_intent = any(phrase in normalized for phrase in (
+            "chon ban", "ve ban", "tro ve ban", "quay ve ban", "chon lai ban",
+            "mo chon ban", "hien chon ban"
+        ))
+        menu_intent = any(phrase in normalized for phrase in (
+            "chon menu", "ve menu", "tro ve menu", "quay ve menu", "chon lai menu",
+            "xem menu", "mo menu", "hien menu", "thuc don", "chon mon",
+            "quay lai thuc don", "tro lai thuc don"
+        ))
+        action = "SHOW_TABLE_SELECTION" if table_intent else "SHOW_MENU" if menu_intent else None
+        if not action:
+            return None
+
+        self._record_ui_action(action)
+        answer = "Mình mở phần chọn bàn nhé." if table_intent else "Mình mở thực đơn nhé."
+        self.conversation_history.extend([
+            {"role": "user", "content": question.strip()},
+            {"role": "assistant", "content": answer}
+        ])
+        self.conversation_history = self.conversation_history[-self.max_history:]
+        if request_id:
+            self.completed_web_requests[request_id] = {
+                "answer": answer, "action": None, "actions": list(self.last_ui_actions)
+            }
+            self.completed_web_requests.move_to_end(request_id)
+            while len(self.completed_web_requests) > 100:
+                self.completed_web_requests.popitem(last=False)
+        return answer
+
+    def _handle_clock_shortcut(self, question, request_id):
+        normalized = self._normalize_intent(question)
+        asks_time = any(phrase in normalized for phrase in (
+            "may gio roi", "bay gio la may gio", "bay gio may gio",
+            "bay gio la may gio roi", "cho hoi may gio", "gio hien tai", "gio bay gio"
+        ))
+        asks_date = any(phrase in normalized for phrase in (
+            "hom nay la ngay bao nhieu", "hom nay ngay may", "ngay hom nay la ngay bao nhieu",
+            "hom nay la ngay nao", "hom nay ngay nao", "hom nay la ngay may",
+            "ngay may hom nay", "ngay hom nay"
+        ))
+        if not asks_time and not asks_date:
+            return None
+
+        now = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
+        if asks_date:
+            answer = f"Hôm nay là ngày {now.day} tháng {now.month} năm {now.year}."
+        else:
+            answer = f"Bây giờ là {now.hour:02d} giờ {now.minute:02d} phút."
+        self.conversation_history.extend([
+            {"role": "user", "content": question.strip()},
+            {"role": "assistant", "content": answer}
+        ])
+        self.conversation_history = self.conversation_history[-self.max_history:]
+        if request_id:
+            self.completed_web_requests[request_id] = {
+                "answer": answer, "action": None, "actions": []
+            }
+            self.completed_web_requests.move_to_end(request_id)
+            while len(self.completed_web_requests) > 100:
+                self.completed_web_requests.popitem(last=False)
+        return answer
 
     def observe_ui_action_results(self, results):
         if not isinstance(results, list) or not results:
@@ -449,6 +524,14 @@ class ChatBot:
 
         self.last_action = None
         self.last_ui_actions = []
+
+        clock_answer = self._handle_clock_shortcut(question, request_id)
+        if clock_answer is not None:
+            return clock_answer
+
+        shortcut_answer = self._handle_navigation_shortcut(question, request_id)
+        if shortcut_answer is not None:
+            return shortcut_answer
 
         self.conversation_history.append({
             "role": "user",

@@ -7,6 +7,7 @@
   const chatSessionStorageKey = 'mockbank-kiosk-chat-session';
   const menuView = document.querySelector('#menu-view');
   const money = amount => `${Number(amount).toLocaleString('vi-VN')} ₫`;
+  let requireTableSelection = new URLSearchParams(location.search).get('selectTable') === '1';
   const state = { products: [], cart: readCart(), filter: 'all', searchTerm: '', tableId: readTable(), cartVersion: -1 };
 
   function readCart() { try { const value = JSON.parse(localStorage.getItem('moc-cart') || '[]'); return Array.isArray(value) ? value : []; } catch { return []; } }
@@ -56,7 +57,7 @@
   function safeImage(product, cls = '') { return product.imageUrl ? `<img class="${cls}" src="${escape(product.imageUrl)}" alt="${escape(product.name)}" loading="lazy" onerror="this.style.display='none'">` : ''; }
   function normalize(value) { return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLocaleLowerCase('vi-VN').trim(); }
   function showCurrentStep() {
-    const hasTable = Boolean(state.tableId);
+    const hasTable = Boolean(state.tableId) && !requireTableSelection;
     tableSelection.hidden = hasTable;
     menuView.hidden = !hasTable;
     document.querySelector('#selected-table-label').textContent = `Bàn ${state.tableId}`;
@@ -112,7 +113,7 @@
   }
   function removeFromCart(productId) { if (window.MockBankAssistant?.mutateCart) return syncMutation({type:'REMOVE_ITEM',productId:String(productId)},()=>false); const before = state.cart.length; state.cart = state.cart.filter(item => item.id !== String(productId)); if (state.cart.length === before) return false; saveCart(); return true; }
   function updateQuantity(productId, quantity) { const item = state.cart.find(entry => entry.id === String(productId)); const amount = Number(quantity); if (!Number.isInteger(amount) || amount < 0 || amount > 99) return false; if (window.MockBankAssistant?.mutateCart) return syncMutation({type:'SET_QUANTITY',productId:String(productId),quantity:amount},()=>false); if (!item) return false; if (amount === 0) return removeFromCart(productId); item.quantity = amount; saveCart(); return true; }
-  function selectTable(tableId) { const id = String(tableId || ''); if (!/^0[1-4]$/.test(id)) return false; if (window.MockBankAssistant?.mutateCart) return syncMutation({type:'SELECT_TABLE',tableId:id},()=>false); state.tableId = id; sessionStorage.setItem('moc-table', id); showCurrentStep(); showMenu(); return true; }
+  function selectTable(tableId) { const id = String(tableId || ''); if (!/^0[1-4]$/.test(id)) return false; if (requireTableSelection) { requireTableSelection = false; state.tableId = id; sessionStorage.setItem('moc-table', id); const url = new URL(location.href); url.searchParams.delete('selectTable'); history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`); showCurrentStep(); showMenu(); if (window.MockBankAssistant?.mutateCart) syncMutation({type:'SELECT_TABLE',tableId:id},()=>false); return true; } if (window.MockBankAssistant?.mutateCart) return syncMutation({type:'SELECT_TABLE',tableId:id},()=>false); state.tableId = id; sessionStorage.setItem('moc-table', id); showCurrentStep(); showMenu(); return true; }
   function orderSummary() { return { tableId: state.tableId, items: state.cart.map(item => ({ id: item.id, name: item.name, quantity: item.quantity, price: item.price, subtotal: Number(item.price) * Number(item.quantity) })), total: state.cart.reduce((sum, item) => sum + Number(item.price) * Number(item.quantity), 0) }; }
   function prepareCheckoutDraft() { if (!state.tableId || !state.cart.length) { showToast('Chọn bàn và thêm món trước khi thanh toán.'); return false; } sessionStorage.removeItem('moc-checkout-order'); sessionStorage.removeItem('moc-order-request-id'); sessionStorage.setItem('moc-checkout-draft', JSON.stringify({ tableId: state.tableId, items: state.cart })); return true; }
   function startCheckout() { if (!prepareCheckoutDraft()) return false; location.href = '/integrated_order_chatbot/checkout.html'; return true; }
@@ -141,6 +142,11 @@
   document.querySelector('#dish-detail').addEventListener('click', event => { const button = event.target.closest('[data-dialog-add]'); if (!button) return; const item = state.products.find(product => String(product.id) === button.dataset.dialogAdd); if (item) addProduct(item); document.querySelector('#dish-dialog').close(); });
   document.querySelector('#close-dish').addEventListener('click', () => document.querySelector('#dish-dialog').close());
   rows.addEventListener('change', event => { const input = event.target.closest('[data-note]'); if (!input) return; const item = state.cart.find(entry => entry.id === input.dataset.note); if (!item) return; if (window.MockBankAssistant?.mutateCart) syncMutation({type:'SET_NOTE',productId:item.id,note:input.value},()=>false); else { item.note=input.value; localStorage.setItem('moc-cart',JSON.stringify(state.cart)); } });
+  window.addEventListener('storage', event => {
+    if (event.key !== 'moc-cart') return;
+    state.cart = readCart();
+    renderCart();
+  });
   rows.addEventListener('click', event => { const quantity = event.target.closest('[data-qty]'); const remove = event.target.closest('[data-remove]'); if (quantity) { const item = state.cart.find(entry => entry.id === quantity.dataset.id); if (item) updateQuantity(item.id, item.quantity + Number(quantity.dataset.qty)); } else if (remove) removeFromCart(remove.dataset.remove); });
   document.querySelectorAll('.filter').forEach(button => button.addEventListener('click', () => { document.querySelector('.filter.active')?.classList.remove('active'); button.classList.add('active'); state.filter = button.dataset.filter; state.searchTerm = ''; renderProducts(); }));
   document.querySelector('#open-cart').addEventListener('click', () => toggleCart(true)); document.querySelector('#close-cart').addEventListener('click', () => toggleCart(false)); scrim.addEventListener('click', () => toggleCart(false)); document.addEventListener('keydown', event => { if (event.key === 'Escape') toggleCart(false); });

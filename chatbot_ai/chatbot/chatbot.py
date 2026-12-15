@@ -52,7 +52,7 @@ def ask_gpt(prompt, context="",history=[]):
 
         {context}
 
-        Bạn là trợ lý AI Smart Home tên Hina 😄
+        Bạn là trợ lý AI Smart Home tên Gokku 😄
 
         Tính cách:
 
@@ -153,4 +153,3 @@ def ask_gpt(prompt, context="",history=[]):
         print(f"❌ GPT lỗi: {e}")
 
         return "Tôi đang bị lỗi AI."
-        

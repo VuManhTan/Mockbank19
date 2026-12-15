@@ -9,3 +9,6 @@ node_modules/
 *.pem
 *service-account*.json
 firebase-debug.log
+__pycache__/
+*.py[cod]
+.firebase/

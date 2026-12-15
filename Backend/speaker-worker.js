@@ -121,7 +121,7 @@ async function releaseDeviceLock() {
     });
 }
 
-function play(message, job, onPlaybackStarted = () => {}) {
+function play(message, job, onPlaybackStarted = () => {}, onSpeechStarted = () => {}) {
     return new Promise((resolve, reject) => {
         // Share an OS-level lock with the original local Python chatbot TTS.
         // The Firestore lease coordinates workers; flock also protects direct
@@ -137,6 +137,7 @@ function play(message, job, onPlaybackStarted = () => {}) {
         });
         let output = "";
         let playbackStarted = false;
+        let speechStarted = false;
         let cancelledByRequest = false;
         const cancelTimer = job.type === "CHATBOT" ? setInterval(async () => {
             try {
@@ -152,14 +153,22 @@ function play(message, job, onPlaybackStarted = () => {}) {
         child.stdout.setEncoding("utf8");
         child.stdout.on("data", chunk => {
             output = (output + chunk).slice(-4000);
-            if (!playbackStarted && output.includes("[TTS] Đang phát âm thanh")) {
+            if (!playbackStarted && output.includes("[TTS] Đang phát chuông")) {
                 playbackStarted = true;
-                Promise.resolve().then(() => onPlaybackStarted())
-                    .catch(error => console.error("[Speaker] Không cập nhật được trạng thái phát:", error.message));
+                Promise.resolve().then(() => onPlaybackStarted(Date.now()))
+                    .catch(error => console.error("[Speaker] Không cập nhật được trạng thái bắt đầu âm thanh:", error.message));
+            }
+            if (!speechStarted && output.includes("[TTS] Đang phát âm thanh")) {
+                speechStarted = true;
+                Promise.resolve().then(() => onSpeechStarted(Date.now()))
+                    .catch(error => console.error("[Speaker] Không cập nhật được trạng thái bắt đầu giọng đọc:", error.message));
             }
             const lines = output.split("\n");
             output = lines.pop() || "";
-            for (const line of lines) if (line.trim()) console.log(line);
+            for (const line of lines) {
+                const cleanLine = line.trim();
+                if (cleanLine && !isRoutineTtsOutput(cleanLine)) console.log(cleanLine);
+            }
         });
         child.once("error", error => {
             if (cancelTimer) clearInterval(cancelTimer);
@@ -175,6 +184,12 @@ function play(message, job, onPlaybackStarted = () => {}) {
             else reject(new Error(`speak.py kết thúc với mã ${code}`));
         });
     });
+}
+
+function isRoutineTtsOutput(line) {
+    return /^=+$/.test(line)
+        || line === "BANK NOTIFICATION"
+        || /^\[TTS\] (?:Nội dung:|Đang tạo âm thanh|Lỗi lần \d+:|Đang thử lại sau|Tạo âm thanh thành công|Đang phát chuông|Đang phát âm thanh|Phát âm thanh thành công|Hoàn thành\.|Đã xóa file tạm\.)/.test(line);
 }
 
 async function finish(job, status, error = null) {
@@ -223,16 +238,43 @@ async function finish(job, status, error = null) {
     });
 }
 
-async function markPlaybackStarted(job) {
-    if (job.type !== "CHATBOT" || !job.requestId) return;
+function formatVietnamTime(timestampMs = Date.now()) {
+    return new Intl.DateTimeFormat("vi-VN", {
+        timeZone: "Asia/Ho_Chi_Minh",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23"
+    }).format(new Date(timestampMs));
+}
+
+function logAnnouncementTime(job, startedAtMs) {
+    const time = formatVietnamTime(startedAtMs);
+    const category = job.type === "CHATBOT" ? "CHATBOT" : "QR";
+    const identifier = job.type === "CHATBOT" ? (job.requestId || job.notificationId) : (job.orderId || job.transactionId || job.notificationId);
+    const action = job.type === "CHATBOT" ? "Bắt đầu đọc câu trả lời chatbot" : "Bắt đầu đọc thông báo thanh toán";
+    console.log(`[${time}] [${category}] ${action}; mã=${identifier}`);
+}
+
+async function markPlaybackStarted(job, startedAtMs = Date.now()) {
     const notificationRef = notifications.doc(job.notificationId);
-    const requestRef = db.collection("chatbotRequests").doc(job.requestId);
+    const requestRef = job.type === "CHATBOT" && job.requestId
+        ? db.collection("chatbotRequests").doc(job.requestId)
+        : null;
     await db.runTransaction(async transaction => {
-        const [notification, request] = await Promise.all([transaction.get(notificationRef), transaction.get(requestRef)]);
-        if (!notification.exists || notification.get("workerId") !== workerId || !request.exists) return;
-        transaction.update(notificationRef, { playbackStatus: "SPEAKING", playbackStartedAt: new Date().toISOString() });
-        transaction.update(requestRef, { speakerStatus: "SPEAKING", speakerUpdatedAt: new Date().toISOString() });
+        const [notification, request] = await Promise.all([
+            transaction.get(notificationRef),
+            requestRef ? transaction.get(requestRef) : Promise.resolve(null)
+        ]);
+        if (!notification.exists || notification.get("workerId") !== workerId) return;
+        const startedAt = new Date(startedAtMs).toISOString();
+        transaction.update(notificationRef, { playbackStatus: "SPEAKING", playbackStartedAt: startedAt });
+        if (requestRef && request?.exists) transaction.update(requestRef, { speakerStatus: "SPEAKING", speakerUpdatedAt: startedAt });
     });
+}
+
+function markSpeechStarted(job, startedAtMs = Date.now()) {
+    logAnnouncementTime(job, startedAtMs);
 }
 
 async function run() {
@@ -257,7 +299,16 @@ async function run() {
                     ? `[Speaker] Đọc câu trả lời chatbot ${job.notificationId}.`
                     : `[Speaker] Đọc giao dịch ${job.transactionId}, đơn ${job.orderId}.`);
                 try {
-                    await play(job.type === "CHATBOT" ? String(job.text || "") : createMessage({ amount: job.amount }), job, () => markPlaybackStarted(job));
+                    const message = job.type === "CHATBOT" ? String(job.text || "") : createMessage({ amount: job.amount });
+                    if (job.type !== "CHATBOT") {
+                        console.log(`[${formatVietnamTime()}] [TTS] Nội dung: ${message}`);
+                    }
+                    await play(
+                        message,
+                        job,
+                        startedAtMs => markPlaybackStarted(job, startedAtMs),
+                        startedAtMs => markSpeechStarted(job, startedAtMs)
+                    );
                     await finish(job, "DONE");
                     console.log(`[Speaker] Đã phát xong job ${job.notificationId}.`);
                 } catch (error) {

@@ -3,10 +3,12 @@
   const money = value => `${Number(value).toLocaleString('vi-VN')} ₫`;
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const read = key => { try { return JSON.parse(sessionStorage.getItem(key) || 'null'); } catch { return null; } };
-  const draft = read('moc-checkout-draft');
+  let draft = read('moc-checkout-draft');
+  const chatSessionStorageKey = 'mockbank-kiosk-chat-session';
   let savedOrder = read('moc-checkout-order');
   let poll;
   let submitting = false;
+  let clearingCart = false;
 
   function validDraft(value) { return value && /^0[1-4]$/.test(value.tableId || '') && Array.isArray(value.items) && value.items.length > 0; }
   function summary(items) {
@@ -63,10 +65,82 @@
       if (!response.ok) throw new Error(data.message || 'Không tải được trạng thái đơn hàng');
       savedOrder.order = data.order; sessionStorage.setItem('moc-checkout-order', JSON.stringify(savedOrder));
       renderOrder(data.order, savedOrder.paymentMethod || data.order.paymentMethod, savedOrder.qrCode, savedOrder.paymentUrl);
-      if (data.order.paymentStatus === 'PAID' || data.order.status === 'PAID') clearInterval(poll);
+      const terminalPayment = ['PAID', 'FAILED'].includes(data.order.paymentStatus) || ['PAID', 'FAILED'].includes(data.order.status);
+      if (terminalPayment) {
+        if (await clearCartForOrder()) clearInterval(poll);
+      }
     } catch (error) { if (!root.querySelector('.error-state')) { const note = root.querySelector('.notice'); if (note) note.textContent = `${error.message}. Tải lại trang để thử lại.`; } }
   }
+  async function clearCartForOrder() {
+    if (savedOrder?.cartCleared) return true;
+    if (clearingCart) return false;
+    clearingCart = true;
+    localStorage.removeItem('moc-cart');
+    try {
+      let chatSession = null;
+      try { chatSession = JSON.parse(sessionStorage.getItem(chatSessionStorageKey) || 'null'); } catch { /* No paired chatbot session. */ }
+      if (chatSession?.sessionId && chatSession?.sessionToken) {
+        const response = await apiFetch(`/api/chatbot/sessions/${encodeURIComponent(chatSession.sessionId)}/cart/actions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Chat-Session-Token': chatSession.sessionToken },
+          body: JSON.stringify({ type: 'CLEAR_CART' })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || 'Không thể xóa giỏ hàng của đơn hàng.');
+      }
+      savedOrder.cartCleared = true;
+      sessionStorage.setItem('moc-checkout-order', JSON.stringify(savedOrder));
+      return true;
+    } catch (error) {
+      console.warn('[Checkout] Chưa đồng bộ được việc xóa giỏ đơn hàng; sẽ thử lại.', error.message);
+      return false;
+    } finally { clearingCart = false; }
+  }
   function startPolling() { clearInterval(poll); poll = setInterval(refreshOrder, 4000); }
+  function applyRemoteCart(cart) {
+    if (!validDraft({ tableId: cart?.tableId, items: cart?.items })) return;
+    draft = {
+      tableId: String(cart.tableId),
+      items: cart.items.map(item => ({ id: String(item.id), name: item.name, price: Number(item.price), quantity: Number(item.quantity), note: String(item.note || '') }))
+    };
+    sessionStorage.setItem('moc-checkout-draft', JSON.stringify(draft));
+    if (!savedOrder?.order?.orderId) renderChoice();
+  }
+  const returnToMenu = () => { location.href = '/integrated_order_chatbot/'; return true; };
+  window.MockBankOrderUI = {
+    ready: Promise.resolve(),
+    bootstrapCart: async () => {},
+    applyRemoteCart,
+    showMenu: returnToMenu,
+    showTableSelection: () => { location.href = '/integrated_order_chatbot/?selectTable=1'; return true; },
+    openCart: returnToMenu,
+    closeCart: () => true,
+    searchProducts: () => { returnToMenu(); return []; },
+    scrollToProduct: () => returnToMenu(),
+    highlightProduct: () => returnToMenu(),
+    openProductDetails: () => returnToMenu(),
+    showOrderSummary: () => ({ tableId: draft?.tableId || '', items: draft?.items || [] }),
+    prepareCheckout: () => true,
+    navigateCheckout: () => {}
+  };
+  document.querySelector('.back-link').addEventListener('click', async event => {
+    if (!savedOrder?.order?.orderId) return;
+    event.preventDefault();
+    const link = event.currentTarget;
+    link.setAttribute('aria-disabled', 'true');
+    try {
+      const cleared = await clearCartForOrder();
+      if (!cleared) {
+        link.removeAttribute('aria-disabled');
+        const notice = root.querySelector('.notice');
+        if (notice) notice.textContent = 'Chưa thể đồng bộ việc xóa giỏ hàng. Vui lòng thử lại trước khi quay về menu.';
+        return;
+      }
+      location.href = link.href;
+    } catch {
+      link.removeAttribute('aria-disabled');
+    }
+  });
   if (savedOrder?.order?.orderId) { renderOrder(savedOrder.order, savedOrder.paymentMethod || savedOrder.order.paymentMethod, savedOrder.qrCode, savedOrder.paymentUrl); refreshOrder(); startPolling(); }
   else renderChoice();
 })();

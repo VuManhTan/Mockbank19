@@ -1,12 +1,29 @@
 
+import re
+import unicodedata
+
+
 class WakeWord:
 
-    WAKE_PHRASES = [
+    # Google Speech Recognition often autocorrects the uncommon name "Gokku"
+    # to the familiar product name "Google". Accept common transcript variants
+    # here, without rewriting the user's normal conversation text.
+    WAKE_PHRASES = (
         "alo alo",
-        "ê Hina",
+        "gokku oi",
+        "goku oi",
+        "google oi",
+        "ngoc cu oi",
+        "goc cu oi",
         "alo alo 1 2 3",
-        "alo alo một hai ba",
-    ]
+        "alo alo mot hai ba",
+    )
+
+    @staticmethod
+    def _normalize(text):
+        text = unicodedata.normalize("NFD", text.lower())
+        text = "".join(char for char in text if unicodedata.category(char) != "Mn")
+        return re.sub(r"[^a-z0-9]+", " ", text).strip()
 
     def __init__(self, microphone):
 
@@ -14,8 +31,8 @@ class WakeWord:
 
     def wait_for_wake_word(self):
 
-        print("\n[Hina] Đang ngủ...")
-        print("[Hina] Hãy nói 'alo alo' để gọi tôi.")
+        print("\n[Gokku] Đang ngủ...")
+        print("[Gokku] Hãy nói 'alo alo' hoặc 'Gokku ơi' để gọi tôi.")
 
         while True:
 
@@ -27,12 +44,12 @@ class WakeWord:
             if not text:
                 continue
 
-            text = text.lower().strip()
+            text = self._normalize(text)
 
             for phrase in self.WAKE_PHRASES:
 
                 if phrase in text:
 
-                    print("[Hina] Đã phát hiện Wake Word!")
+                    print("[Gokku] Đã phát hiện Wake Word!")
 
                     return True

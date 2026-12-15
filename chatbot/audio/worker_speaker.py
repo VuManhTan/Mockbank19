@@ -1,4 +1,4 @@
-"""Send Hina speech through the existing Raspberry Pi Speaker Worker queue."""
+"""Send Gokku speech through the Raspberry Pi Speaker Worker queue."""
 
 
 class WorkerSpeaker:

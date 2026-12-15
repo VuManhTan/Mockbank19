@@ -1,6 +1,6 @@
 # MockBank Web Order chatbot bridge
 
-The integrated Web Order uses the existing chatbot in this directory: `main.py`, `ai/chatbot.py`, `ai/prompt.py`, `firebase/order_manager.py`, and `audio/microphone.py`. Customer phones get isolated `ChatBot` and `OrderManager` sessions. The fixed counter kiosk and local wake-word assistant share one kiosk session, ChatBot instance, conversation history, and cart.
+The integrated Web Order is the fixed counter kiosk. Its session, ChatBot instance, conversation history, and cart are shared with the local wake-word assistant running on the Raspberry Pi.
 
 ## Configuration
 
@@ -16,4 +16,4 @@ The local wake-word assistant in `main.py` keeps its original `audio.speaker.Spe
 
 ## Counter kiosk
 
-Open `https://<web-order-host>/integrated_order_chatbot/?kiosk=1` on the fixed counter screen. That page creates the active kiosk session automatically. The Pi terminal uses the same session and conversation; the kiosk updates its transcript, UI actions, and cart while the chatbot overlay is open or closed. Customer phones without `?kiosk=1` stay isolated.
+Open `https://<web-order-host>/integrated_order_chatbot/` on the fixed counter screen. That page creates the active kiosk session automatically. The Pi terminal uses the same session and conversation; the kiosk updates its transcript, UI actions, and cart while the chatbot overlay is open or closed.

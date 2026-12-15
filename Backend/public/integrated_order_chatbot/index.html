@@ -12,7 +12,7 @@
 </head>
 <body>
   <header class="topbar order-topbar">
-    <a class="brand" href="/integrated_order_chatbot/" aria-label="IUH, trang chủ"><img class="official-logo" src="/bank/iuh-logo.png" alt="Industrial University of Ho Chi Minh City"></a>
+    <a class="brand" href="/integrated_order_chatbot/?selectTable=1" aria-label="IUH, chọn bàn"><img class="official-logo" src="/bank/iuh-logo.png" alt="Industrial University of Ho Chi Minh City"></a>
     <div class="order-brand-name"><strong>Góc Bếp IUH</strong></div>
     <button class="cart-trigger" id="open-cart" type="button" aria-label="Mở giỏ hàng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.1 10.1a2 2 0 0 0 2 1.6h8.4a2 2 0 0 0 1.9-1.4L21 8H6M10 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm8 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"/></svg><span class="cart-label">Giỏ hàng</span><span class="cart-count" id="cart-count">0</span></button>
   </header>
@@ -82,10 +82,12 @@
     <div class="assistant-conversation" id="assistant-conversation" aria-live="polite" aria-label="Lịch sử hội thoại">
       <article class="assistant-message assistant-message-bot"><span class="assistant-message-avatar" aria-hidden="true">✦</span><p>Xin chào! Mình có thể giúp bạn tìm món và đặt hàng bằng giọng nói.</p></article>
     </div>
+    <form class="assistant-controls" id="assistant-text-form"><input id="assistant-text-input" type="text" maxlength="1000" placeholder="Nhập câu hỏi…" aria-label="Nhập câu hỏi cho Gokku"><button class="assistant-icon-button" type="submit" aria-label="Gửi tin nhắn">➤</button></form>
   </section>
   <script src="/api-client.js?v=20261126-1"></script>
-  <script src="/integrated_order_chatbot/app.js?v=20261126-2" defer></script>
+  <script src="/integrated_order_chatbot/app.js?v=20261211-2" defer></script>
   <script src="/integrated_order_chatbot/chatbot-overlay.js" defer></script>
   <script src="/integrated_order_chatbot/ui-action-controller.js" defer></script>
+  <script src="/integrated_order_chatbot/checkout-chat-controls.js" defer></script>
 </body>
 </html>

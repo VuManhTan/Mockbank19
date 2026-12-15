@@ -8,6 +8,8 @@ import time
 import uuid
 import wave
 
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+
 import edge_tts
 import pygame
 
@@ -171,6 +173,7 @@ def play_chime(file_path):
         pygame.mixer.init(frequency=22050, size=-16, channels=1)
         pygame.mixer.music.load(file_path)
         pygame.mixer.music.play()
+        print("[TTS] Đang phát chuông.", flush=True)
         while pygame.mixer.music.get_busy():
             pygame.time.Clock().tick(30)
         return True
@@ -225,11 +228,6 @@ def play_audio(file_path):
 
             return False
 
-        print(
-            f"[TTS] Đang phát âm thanh "
-            f"({file_size} bytes)..."
-        )
-
         # Khởi tạo pygame
         pygame.mixer.init()
 
@@ -238,6 +236,11 @@ def play_audio(file_path):
 
         # Phát
         pygame.mixer.music.play()
+        print(
+            f"[TTS] Đang phát âm thanh "
+            f"({file_size} bytes)...",
+            flush=True
+        )
 
         # Chờ phát xong
         while pygame.mixer.music.get_busy():

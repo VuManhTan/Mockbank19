@@ -2,6 +2,9 @@
 import os
 import tempfile
 import fcntl
+from datetime import datetime
+from zoneinfo import ZoneInfo
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame
 
 from gtts import gTTS
@@ -106,6 +109,8 @@ class Speaker:
                 fcntl.flock(device_lock.fileno(), fcntl.LOCK_EX)
                 try:
                     pygame.mixer.music.play()
+                    clock_time = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).strftime("%H:%M:%S")
+                    print(f"[{clock_time}] [CHATBOT] Bắt đầu phát câu trả lời.", flush=True)
 
                     while pygame.mixer.music.get_busy():
                         pygame.time.Clock().tick(20)

@@ -1,9 +1,44 @@
 <!doctype html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f9fd"><title>Xác nhận đơn hàng — Góc Bếp IUH</title><link rel="stylesheet" href="/integrated_order_chatbot/style.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f9fd"><title>Xác nhận đơn hàng — Góc Bếp IUH</title><link rel="stylesheet" href="/integrated_order_chatbot/style.css"><link rel="stylesheet" href="/integrated_order_chatbot/chatbot-overlay.css"><link rel="stylesheet" href="/integrated_order_chatbot/robot.css"></head>
 <body>
-<header class="topbar"><a class="brand" href="/integrated_order_chatbot/" aria-label="IUH, cửa hàng"><img class="official-logo" src="/bank/iuh-logo.png" alt="Industrial University of Ho Chi Minh City"></a><span class="nav-link">XÁC NHẬN ĐƠN HÀNG</span><a class="back-link" href="/integrated_order_chatbot/">← Tiếp tục chọn món</a></header>
+<header class="topbar"><a class="brand" href="/integrated_order_chatbot/?selectTable=1" aria-label="IUH, chọn bàn"><img class="official-logo" src="/bank/iuh-logo.png" alt="Industrial University of Ho Chi Minh City"></a><span class="nav-link">XÁC NHẬN ĐƠN HÀNG</span><a class="back-link" href="/integrated_order_chatbot/">← Tiếp tục chọn món</a></header>
 <main class="checkout-wrap" id="checkout-root"><div class="loading">Đang chuẩn bị đơn hàng…</div></main>
-<script src="/api-client.js?v=20261126-1"></script><script src="/integrated_order_chatbot/checkout.js?v=20261126-1" defer></script>
+<button class="assistant-launcher" id="assistant-launcher" data-robot-state="idle" type="button" aria-label="Mở chatbot Gokku" aria-controls="assistant-panel" aria-expanded="false">
+    <span class="assistant-launcher-glow" aria-hidden="true"></span>
+    <svg class="robot-avatar" viewBox="0 0 100 100" role="img" aria-label="Robot trợ lý AI">
+      <path class="robot-antenna" d="M50 12v9"/><circle class="robot-antenna-tip" cx="50" cy="9" r="4"/>
+      <rect class="robot-head" x="19" y="22" width="62" height="51" rx="20"/>
+      <path class="robot-ear" d="M19 41h-5v14h5m62-14h5v14h-5"/>
+      <ellipse class="robot-eye robot-eye-left" cx="38" cy="45" rx="4" ry="5"/><ellipse class="robot-eye robot-eye-right" cx="62" cy="45" rx="4" ry="5"/>
+      <path class="robot-cheek" d="M28 54h7m30 0h7"/>
+      <path class="robot-mouth" d="M41 59q9 7 18 0"/><ellipse class="robot-mouth-open" cx="50" cy="59" rx="5" ry="1"/>
+      <path class="robot-body" d="M33 75h34l8 15H25z"/><path class="robot-chest" d="M45 80h10v7H45z"/>
+    </svg>
+    <span class="assistant-launcher-dot" aria-hidden="true"></span>
+  </button>
+  <section class="assistant-panel" id="assistant-panel" role="dialog" aria-modal="false" aria-labelledby="assistant-title" aria-hidden="true" hidden>
+    <header class="assistant-header">
+      <div class="assistant-brand">
+        <span class="assistant-mini-avatar" aria-hidden="true"><svg class="assistant-robot" viewBox="0 0 100 100"><path class="robot-antenna" d="M50 12v9"/><circle class="robot-antenna-tip" cx="50" cy="9" r="4"/><rect class="robot-head" x="19" y="22" width="62" height="51" rx="20"/><path class="robot-ear" d="M19 41h-5v14h5m62-14h5v14h-5"/><ellipse class="robot-eye robot-eye-left" cx="38" cy="45" rx="4" ry="5"/><ellipse class="robot-eye robot-eye-right" cx="62" cy="45" rx="4" ry="5"/><path class="robot-cheek" d="M28 54h7m30 0h7"/><path class="robot-mouth" d="M41 59q9 7 18 0"/><ellipse class="robot-mouth-open" cx="50" cy="59" rx="5" ry="1"/><path class="robot-body" d="M33 75h34l8 15H25z"/><path class="robot-chest" d="M45 80h10v7H45z"/></svg></span>
+        <div><strong id="assistant-title">Gokku</strong></div>
+      </div>
+      <div class="assistant-window-actions">
+        <button class="assistant-icon-button" id="assistant-clear-history" type="button" aria-label="Xóa lịch sử trò chuyện" title="Xóa lịch sử trò chuyện"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-.8 13H6.8L6 7m4 4v5m4-5v5"/></svg></button>
+        <button class="assistant-icon-button" id="assistant-minimize" type="button" aria-label="Thu nhỏ chatbot">−</button>
+        <button class="assistant-icon-button" id="assistant-close" type="button" aria-label="Đóng chatbot">×</button>
+      </div>
+    </header>
+    <div class="assistant-status" id="assistant-status" data-state="idle" role="status" aria-live="polite">
+      <span class="assistant-status-orb" aria-hidden="true"><span></span></span>
+      <span id="assistant-status-label">Đang chờ bạn</span>
+      <span class="assistant-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+    </div>
+    <div class="assistant-conversation" id="assistant-conversation" aria-live="polite" aria-label="Lịch sử hội thoại">
+      <article class="assistant-message assistant-message-bot"><span class="assistant-message-avatar" aria-hidden="true">✦</span><p>Xin chào! Mình có thể giúp bạn tìm món và đặt hàng bằng giọng nói.</p></article>
+    </div>
+    <form class="assistant-controls" id="assistant-text-form"><input id="assistant-text-input" type="text" maxlength="1000" placeholder="Nhập câu hỏi…" aria-label="Nhập câu hỏi cho Gokku"><button class="assistant-icon-button" type="submit" aria-label="Gửi tin nhắn">➤</button></form>
+  </section>
+<script src="/api-client.js?v=20261126-1"></script><script src="/integrated_order_chatbot/checkout.js?v=20261212-1" defer></script><script src="/integrated_order_chatbot/chatbot-overlay.js?v=20261212-1" defer></script><script src="/integrated_order_chatbot/ui-action-controller.js?v=20261212-1" defer></script><script src="/integrated_order_chatbot/checkout-chat-controls.js?v=20261212-1" defer></script>
 </body>
 </html>
