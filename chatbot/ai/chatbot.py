@@ -16,11 +16,16 @@ from ai.prompt import SYSTEM_PROMPT
 class ChatBot:
 
     def __init__(self, order_manager):
-        self.client = OpenAI(api_key=OPENAI_API_KEY)
+        # Bound provider stalls so a single slow request does not leave the
+        # bridge worker occupied for several minutes. A retry still covers
+        # transient connection failures without multiplying the wait time.
+        self.client = OpenAI(api_key=OPENAI_API_KEY, timeout=25.0, max_retries=1)
         self.order_manager = order_manager
 
         self.conversation_history = []
-        self.max_history = 30
+        # Keep enough context for follow-up questions while avoiding sending
+        # a long transcript on every turn (including both sides of tool calls).
+        self.max_history = 20
 
         # Hành động để main.py xử lý sau khi AI trả lời.
         self.last_action = None

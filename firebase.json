@@ -3,6 +3,7 @@
     "indexes": "firestore.indexes.json"
   },
   "hosting": {
+    "site": "loathongbaochuyenkhoan-aaab1",
     "public": "Backend/public",
     "headers": [
       {

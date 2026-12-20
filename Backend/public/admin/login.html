@@ -1,5 +1,269 @@
-<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Đăng nhập quản trị — Mộc</title><link rel="stylesheet" href="/shop/style.css"><style>
-.login-wrap{min-height:calc(100vh - 76px);display:grid;place-items:center;padding:30px 18px}.login-card{width:min(430px,100%);background:#fff;border:1px solid #e4e8e2;padding:35px}.login-card h1{font:600 32px var(--serif);margin:0 0 8px}.login-card p{font-size:11px;color:#808b82;line-height:1.7}.login-card label{display:block;font-size:10px;margin:14px 0 6px}.login-card input{width:100%;padding:13px;border:1px solid #dce3da;background:#fbfcfa}.login-card button{width:100%;margin-top:18px;padding:14px;background:#526d5a;color:white;border:0;font:600 11px var(--sans);cursor:pointer}.error{color:#a24e42!important;min-height:18px}.login-home{font-size:10px;color:#526d5a}
-</style></head><body><header class="topbar"><a class="brand" href="/shop/"><img class="official-logo" src="/bank/iuh-logo.png" alt="Industrial University of Ho Chi Minh City"></a><a class="login-home" href="/shop/">← Cửa hàng</a></header><main class="login-wrap"><section class="login-card"><p class="eyebrow">KHU VỰC QUẢN TRỊ</p><h1>Đăng nhập admin</h1><p>Đăng nhập bằng tài khoản quản trị được cấu hình trên máy chủ.</p><form id="login-form"><label>Tên đăng nhập<input name="username" autocomplete="username" required></label><label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required></label><button type="submit">ĐĂNG NHẬP</button><p class="error" id="error" role="alert"></p></form></section></main><script src="/api-client.js?v=20261017-3"></script><script>
-const form=document.querySelector('#login-form');const params=new URLSearchParams(location.search);function destination(){const value=params.get('return');return ['/admin/products','/admin/balance'].includes(value)?value:'/admin/orders'}form.addEventListener('submit',async e=>{e.preventDefault();const button=form.querySelector('button');button.disabled=true;try{const response=await apiFetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(form)))});const data=await response.json();if(!response.ok)throw Error(data.message||'Đăng nhập thất bại');saveAuthToken('admin',data.token);location.href=destination()}catch(error){document.querySelector('#error').textContent=error.message;button.disabled=false}});
-</script></body></html>
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17336f">
+  <title>Đăng nhập quản trị — MockBank</title>
+  <link rel="stylesheet" href="/shop/style.css">
+  <style>
+    :root {
+      --admin-blue: #17336f;
+      --admin-blue-bright: #244a9a;
+      --admin-gold: #ffb928;
+      --admin-ink: #172b50;
+      --admin-muted: #71809a;
+      --admin-line: #e3eaf4;
+    }
+
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(ellipse at 13% 18%, rgba(255, 185, 40, .10), transparent 29%),
+        radial-gradient(ellipse at 91% 87%, rgba(36, 74, 154, .09), transparent 32%),
+        #f5f8fd;
+      color: var(--admin-ink);
+    }
+
+    .topbar {
+      position: relative;
+      height: 82px;
+      padding-inline: clamp(20px, 7vw, 112px);
+      border-bottom-color: #e7edf6;
+      box-shadow: 0 5px 24px rgba(23, 51, 111, .04);
+    }
+
+    .official-logo { width: clamp(170px, 19vw, 220px); max-height: 57px; }
+    .login-home {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--admin-blue);
+      font-size: 12px;
+      font-weight: 700;
+      transition: color .18s ease;
+    }
+    .login-home:hover { color: #b47700; }
+
+    .login-wrap {
+      min-height: calc(100vh - 82px);
+      display: grid;
+      place-items: center;
+      padding: 54px 22px 72px;
+    }
+
+    .login-card {
+      width: min(960px, 100%);
+      min-height: 530px;
+      display: grid;
+      grid-template-columns:  .92fr 1.08fr;
+      overflow: hidden;
+      padding: 0;
+      border: 1px solid rgba(215, 225, 240, .95);
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 26px 75px rgba(23, 51, 111, .12), 0 4px 12px rgba(23, 51, 111, .04);
+    }
+
+    .login-brand-panel {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 530px;
+      overflow: hidden;
+      padding: 42px 42px 35px;
+      background: linear-gradient(155deg, #244a9a 0%, #17336f 60%, #102653 100%);
+      color: #fff;
+    }
+    .login-brand-panel::before,
+    .login-brand-panel::after {
+      position: absolute;
+      content: "";
+      pointer-events: none;
+      border: 1px solid rgba(255, 255, 255, .11);
+      border-radius: 50%;
+    }
+    .login-brand-panel::before { width: 390px; height: 390px; right: -205px; top: 78px; }
+    .login-brand-panel::after { width: 270px; height: 270px; right: -145px; top: 138px; }
+
+    .brand-mark {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      place-items: center;
+      width: 50px;
+      height: 50px;
+      border: 1px solid rgba(255, 255, 255, .34);
+      border-radius: 14px;
+      background: rgba(255, 255, 255, .10);
+      color: var(--admin-gold);
+      font: 700 25px/1 var(--serif);
+    }
+    .brand-copy { position: relative; z-index: 1; max-width: 350px; margin-top: 55px; }
+    .brand-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      color: #ffd16a;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+    .brand-kicker::before { width: 21px; height: 2px; background: var(--admin-gold); content: ""; }
+    .brand-copy h2 {
+      margin: 17px 0 13px;
+      color: white;
+      font: 600 clamp(29px, 3.2vw, 39px)/1.17 var(--serif);
+      letter-spacing: -.025em;
+    }
+    .brand-copy p { max-width: 315px; margin: 0; color: rgba(255, 255, 255, .76); font-size: 12px; line-height: 1.85; }
+    .brand-foot {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: rgba(255, 255, 255, .72);
+      font-size: 10px;
+      letter-spacing: .04em;
+    }
+    .brand-foot::before { width: 7px; height: 7px; border-radius: 50%; background: var(--admin-gold); box-shadow: 0 0 0 4px rgba(255, 185, 40, .16); content: ""; }
+
+    .login-form-panel { display: flex; align-items: center; padding: 54px clamp(30px, 6vw, 75px); }
+    .login-content { width: 100%; max-width: 350px; margin: auto; }
+    .login-card .eyebrow { margin-bottom: 11px; color: var(--admin-blue-bright); font-size: 10px; }
+    .login-card h1 { margin: 0 0 10px; color: var(--admin-ink); font: 600 31px/1.2 var(--serif); letter-spacing: -.025em; }
+    .login-intro { margin: 0 0 30px; color: var(--admin-muted); font-size: 12px; line-height: 1.75; }
+    .login-card label { display: block; margin: 18px 0 0; color: #314361; font-size: 11px; font-weight: 700; }
+    .login-card input {
+      width: 100%;
+      min-height: 48px;
+      margin-top: 8px;
+      padding: 0 14px;
+      border: 1px solid #dce5f1;
+      border-radius: 7px;
+      outline: none;
+      background: #fbfcfe;
+      color: var(--admin-ink);
+      font: 13px var(--sans);
+      transition: border-color .18s, box-shadow .18s, background .18s;
+    }
+    .login-card input::placeholder { color: #a5b0c0; }
+    .login-card input:focus { border-color: var(--admin-blue-bright); background: #fff; box-shadow: 0 0 0 3px rgba(36, 74, 154, .10); }
+    .login-card button {
+      width: 100%;
+      min-height: 49px;
+      margin-top: 25px;
+      border: 0;
+      border-radius: 7px;
+      background: var(--admin-blue);
+      color: white;
+      font: 700 11px var(--sans);
+      letter-spacing: .055em;
+      cursor: pointer;
+      box-shadow: 0 7px 16px rgba(23, 51, 111, .18);
+      transition: background .18s, transform .18s, box-shadow .18s;
+    }
+    .login-card button:hover:not(:disabled) { transform: translateY(-1px); background: var(--admin-blue-bright); box-shadow: 0 10px 20px rgba(23, 51, 111, .22); }
+    .login-card button:focus-visible { outline: 3px solid rgba(255, 185, 40, .75); outline-offset: 3px; }
+    .login-card button:disabled { cursor: wait; opacity: .7; }
+    .login-card button span { display: inline-flex; align-items: center; gap: 10px; }
+    .button-arrow { color: var(--admin-gold); font-size: 17px; line-height: 10px; }
+    .error { min-height: 18px; margin: 13px 0 0; color: #a43131 !important; font-size: 11px !important; }
+    .secure-note { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 17px 0 0; color: #8995a8; font-size: 10px; }
+    .secure-note svg { width: 13px; height: 13px; color: #5c7298; }
+
+    @media (max-width: 700px) {
+      .topbar { height: 70px; padding-inline: 18px; }
+      .official-logo { width: 155px; max-height: 45px; }
+      .login-wrap { min-height: calc(100vh - 70px); padding: 28px 16px 40px; }
+      .login-card { max-width: 470px; min-height: 0; grid-template-columns: 1fr; border-radius: 14px; }
+      .login-brand-panel { min-height: 0; gap: 22px; padding: 24px 25px 22px; }
+      .brand-mark { width: 42px; height: 42px; border-radius: 12px; font-size: 22px; }
+      .brand-copy { margin: 0; }
+      .brand-copy h2 { max-width: 350px; margin: 10px 0 7px; font-size: 25px; }
+      .brand-copy p { max-width: 390px; font-size: 11px; }
+      .brand-foot { display: none; }
+      .login-form-panel { padding: 32px 25px 30px; }
+      .login-card h1 { font-size: 28px; }
+      .login-intro { margin-bottom: 23px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/shop/" aria-label="MockBank — về cửa hàng">
+      <img class="official-logo" src="/bank/iuh-logo.png" alt="Trường Đại học Công nghiệp Thành phố Hồ Chí Minh">
+    </a>
+    <a class="login-home" href="/shop/"><span aria-hidden="true">←</span> Về cửa hàng</a>
+  </header>
+
+  <main class="login-wrap">
+    <section class="login-card" aria-labelledby="login-title">
+      <aside class="login-brand-panel" aria-label="Khu vực quản trị MockBank">
+        <div class="brand-mark" aria-hidden="true">M</div>
+        <div class="brand-copy">
+          <span class="brand-kicker">MockBank · IUH</span>
+          <h2>Quản trị vận hành<br>trong một nơi.</h2>
+          <p>Đăng nhập để quản lý đơn hàng, sản phẩm và các thiết lập của hệ thống.</p>
+        </div>
+        <div class="brand-foot">Cổng quản trị dành cho nhân viên được phân quyền</div>
+      </aside>
+
+      <div class="login-form-panel">
+        <div class="login-content">
+          <p class="eyebrow">KHU VỰC QUẢN TRỊ</p>
+          <h1 id="login-title">Chào mừng trở lại</h1>
+          <p class="login-intro">Đăng nhập bằng tài khoản quản trị được cấu hình trên máy chủ.</p>
+          <form id="login-form">
+            <label for="username">Tên đăng nhập
+              <input id="username" name="username" autocomplete="username" placeholder="Nhập tên đăng nhập" required>
+            </label>
+            <label for="password">Mật khẩu
+              <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu" required>
+            </label>
+            <button type="submit"><span>ĐĂNG NHẬP <span class="button-arrow" aria-hidden="true">→</span></span></button>
+            <p class="error" id="error" role="alert" aria-live="polite"></p>
+          </form>
+          <p class="secure-note">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 7V4.8a4 4 0 0 1 8 0V7m-8 0h8a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 12 14H4a1.5 1.5 0 0 1-1.5-1.5v-4A1.5 1.5 0 0 1 4 7Z" stroke="currentColor" stroke-width="1.4"/><path d="M8 9.4v2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+            Kết nối bảo mật với hệ thống quản trị
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/api-client.js?v=20261017-3"></script>
+  <script>
+    const form = document.querySelector('#login-form');
+    const params = new URLSearchParams(location.search);
+    function destination() {
+      const value = params.get('return');
+      return ['/admin/products', '/admin/balance'].includes(value) ? value : '/admin/orders';
+    }
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = form.querySelector('button');
+      button.disabled = true;
+      try {
+        const response = await apiFetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.fromEntries(new FormData(form)))
+        });
+        const data = await response.json();
+        if (!response.ok) throw Error(data.message || 'Đăng nhập thất bại');
+        saveAuthToken('admin', data.token);
+        location.href = destination();
+      } catch (error) {
+        document.querySelector('#error').textContent = error.message;
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
