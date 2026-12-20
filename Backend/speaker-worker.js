@@ -1,6 +1,7 @@
 const { spawn } = require("child_process");
 const path = require("path");
 const crypto = require("crypto");
+const dgram = require("dgram");
 const { db } = require("./firebase");
 const { createMessage } = require("./tts");
 
@@ -14,6 +15,12 @@ const pollDelayMs = Math.max(500, Number(process.env.SPEAKER_POLL_MS) || 1500);
 const maxAttempts = 5;
 let stopping = false;
 let heartbeatInFlight = false;
+
+function notifyLed(state, source) {
+    const socket = dgram.createSocket("udp4");
+    const payload = Buffer.from(JSON.stringify({ state, source: `speaker-${source}` }));
+    socket.send(payload, 45454, "127.0.0.1", () => socket.close());
+}
 
 async function recordHeartbeat() {
     if (heartbeatInFlight) return;
@@ -172,16 +179,24 @@ function play(message, job, onPlaybackStarted = () => {}, onSpeechStarted = () =
         });
         child.once("error", error => {
             if (cancelTimer) clearInterval(cancelTimer);
+            notifyLed("error", job.notificationId);
             reject(error);
         });
         child.once("close", code => {
             if (cancelTimer) clearInterval(cancelTimer);
+            notifyLed("end", job.notificationId);
             if (cancelledByRequest) {
                 const error = new Error("Chatbot TTS cancelled.");
                 error.code = "CHATBOT_CANCELLED";
                 reject(error);
-            } else if (code === 0) resolve();
-            else reject(new Error(`speak.py kết thúc với mã ${code}`));
+            } else if (code === 0) {
+                notifyLed("ready", job.notificationId);
+                resolve();
+            }
+            else {
+                notifyLed("error", job.notificationId);
+                reject(new Error(`speak.py kết thúc với mã ${code}`));
+            }
         });
     });
 }
@@ -306,12 +321,16 @@ async function run() {
                     await play(
                         message,
                         job,
-                        startedAtMs => markPlaybackStarted(job, startedAtMs),
+                        startedAtMs => {
+                            notifyLed(job.type === "CHATBOT" ? "chatbot" : "transaction", job.notificationId);
+                            return markPlaybackStarted(job, startedAtMs);
+                        },
                         startedAtMs => markSpeechStarted(job, startedAtMs)
                     );
                     await finish(job, "DONE");
                     console.log(`[Speaker] Đã phát xong job ${job.notificationId}.`);
                 } catch (error) {
+                    notifyLed("error", job.notificationId);
                     await finish(job, error.code === "CHATBOT_CANCELLED" ? "CANCELLED" : "FAILED", error);
                     console.error(`[Speaker] Phát thông báo thất bại (${job.attempts}/${maxAttempts}):`, error.message);
                 }
@@ -320,6 +339,7 @@ async function run() {
                 await releaseDeviceLock();
             }
         } catch (error) {
+            notifyLed("error", "worker-loop");
             console.error("[Speaker] Lỗi xử lý hàng đợi:", error.message);
             await new Promise(resolve => setTimeout(resolve, pollDelayMs));
         }

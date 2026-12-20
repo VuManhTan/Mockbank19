@@ -2,6 +2,9 @@ import base64
 import time
 import threading
 import uuid
+import os
+import subprocess
+import sys
 from collections import OrderedDict
 
 from ai.chatbot import ChatBot
@@ -10,6 +13,7 @@ from audio.speaker import Speaker
 from audio.wake_word import WakeWord
 from firebase.order_manager import OrderManager
 from cloud_chat_bridge import CloudChatBridge
+from iot.led_status import set_status
 
 
 EXIT_COMMANDS = [
@@ -19,7 +23,7 @@ EXIT_COMMANDS = [
     "dừng lại"
 ]
 
-INACTIVITY_TIMEOUT = 15
+INACTIVITY_TIMEOUT = 30
 web_sessions = OrderedDict()
 web_sessions_lock = threading.Lock()
 cloud_bridge = None
@@ -85,19 +89,35 @@ def main():
     print("       IOT AI VOICE CHATBOT")
     print("================================")
 
-    local_order_manager = OrderManager()
-    local_chatbot = ChatBot(local_order_manager)
-    order_manager = local_order_manager
-    chatbot = local_chatbot
-    active_kiosk_session = None
-    microphone = Microphone()
-    cloud_bridge = CloudChatBridge(handle_web_chat, handle_web_audio)
-    threading.Thread(target=cloud_bridge.run, name="mockbank-chat-bridge", daemon=True).start()
-    # Keep the original local wake-word chatbot on its local TTS path.
-    # Web Order answers are queued separately by Backend.completeMessage().
-    speaker = Speaker()
+    led_controller = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "esp32", "ledrgb.py"))
+    try:
+        subprocess.Popen(
+            [sys.executable, led_controller],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        set_status("ready", "chatbot-startup")
+    except Exception as error:
+        print(f"[LED] Không khởi động được bộ điều khiển đèn: {error}", flush=True)
 
-    wake_word = WakeWord(microphone)
+    try:
+        local_order_manager = OrderManager()
+        local_chatbot = ChatBot(local_order_manager)
+        order_manager = local_order_manager
+        chatbot = local_chatbot
+        active_kiosk_session = None
+        microphone = Microphone()
+        cloud_bridge = CloudChatBridge(handle_web_chat, handle_web_audio)
+        threading.Thread(target=cloud_bridge.run, name="mockbank-chat-bridge", daemon=True).start()
+        # Keep the original local wake-word chatbot on its local TTS path.
+        # Web Order answers are queued separately by Backend.completeMessage().
+        speaker = Speaker()
+        wake_word = WakeWord(microphone)
+    except Exception:
+        set_status("error", "chatbot-startup")
+        raise
 
     print("\n[SYSTEM] Gokku đã sẵn sàng!")
 
@@ -130,11 +150,11 @@ def main():
                     phrase_time_limit=10
                 )
 
-                # 15 giây không phát hiện giọng nói
+                # 30 giây không có đối thoại thì quay lại chờ wake word.
                 if microphone.last_status == "timeout":
 
                     print(
-                        "\n[Gokku] Bạn đã im lặng 15 giây."
+                        "\n[Gokku] Không có đối thoại trong 30 giây."
                     )
 
                     speaker.speak(
@@ -150,6 +170,7 @@ def main():
                 if microphone.last_status == "error":
 
                     print("[SYSTEM] Lỗi microphone hoặc kết nối.")
+                    set_status("error", "microphone")
 
                     speaker.speak(
                         "Hiện tại tôi gặp lỗi nhận diện giọng nói."
@@ -190,6 +211,7 @@ def main():
                     kiosk_history_version = int(kiosk_info.get("historyVersion") or 0)
                 except Exception as error:
                     print("[KIOSK SYNC] Chưa đọc được phiên kiosk:", error)
+                    set_status("error", "kiosk-session")
 
                 if kiosk_session:
                     state = get_web_chat_state(kiosk_session)
@@ -201,6 +223,7 @@ def main():
                         cloud_bridge.begin_kiosk_turn(kiosk_session, terminal_request_id, question)
                     except Exception as error:
                         print("[KIOSK SYNC] Không ghi được lượt thoại lên kiosk:", error)
+                        set_status("error", "kiosk-turn-start")
                         continue
                     with state["lock"]:
                         if kiosk_history_version > state["history_version"]:
@@ -212,6 +235,7 @@ def main():
                             cloud_bridge.complete_kiosk_turn(kiosk_session, terminal_request_id, answer, terminal_actions)
                         except Exception as error:
                             print("[KIOSK SYNC] Không hoàn tất được lượt thoại trên kiosk:", error)
+                            set_status("error", "kiosk-turn-complete")
                 else:
                     if active_kiosk_session:
                         print("[KIOSK SYNC] Không có kiosk đang hoạt động; quay về phiên local.")
@@ -227,6 +251,7 @@ def main():
                         cloud_bridge.finish_kiosk_speech(kiosk_session, terminal_request_id)
                     except Exception as error:
                         print("[KIOSK SYNC] Không cập nhật được trạng thái loa:", error)
+                        set_status("error", "kiosk-speech-finish")
 
                 # Kiểm tra xem người dùng có yêu cầu thanh toán không.
                 if chatbot.last_action:
@@ -255,6 +280,10 @@ def main():
     except KeyboardInterrupt:
 
         print("\n[SYSTEM] Người dùng dừng chương trình.")
+
+    except Exception:
+        set_status("error", "chatbot-main")
+        raise
 
     finally:
 

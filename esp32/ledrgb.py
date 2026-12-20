@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""ESP32 RGB status controller. Receives local UDP events and owns the UART."""
+
+import fcntl
+import json
+import os
+import socket
+import sys
+import time
+
+try:
+    import serial
+except ModuleNotFoundError:
+    # Debian's pyserial package is installed for the system interpreter.
+    sys.path.append("/usr/lib/python3/dist-packages")
+    import serial
+
+
+PORT = os.getenv("ESP32_UART_PORT", "/dev/ttyAMA5")
+BAUD = 115200
+STATUS_HOST = "127.0.0.1"
+STATUS_PORT = 45454
+ENCODER_HOST = "127.0.0.1"
+ENCODER_PORT = 45455
+LOCK_PATH = "/tmp/mockbank-rgb-controller.lock"
+
+COLORS = {
+    "ready": (0, 255, 0),       # system active
+    "transaction": (0, 0, 255), # speaker worker transaction speech
+    "chatbot": (255, 0, 128),   # chatbot speech
+    "error": (255, 0, 0),       # error
+}
+
+
+def serve():
+    try:
+        lock_file = open(LOCK_PATH, "w")
+        fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("[LED] RGB controller is already running.", flush=True)
+        return
+
+    uart = None
+    try:
+        listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        listener.bind((STATUS_HOST, STATUS_PORT))
+        listener.settimeout(0.5)
+        uart = serial.Serial(PORT, BAUD, timeout=0.15, write_timeout=1)
+        time.sleep(2)
+        uart.reset_input_buffer()
+        active = {}
+        current_color = None
+        error_latched = False
+
+        def update_led():
+            nonlocal current_color
+            if error_latched:
+                color = COLORS["error"]
+            elif "transaction" in active:
+                color = COLORS["transaction"]
+            elif "chatbot" in active:
+                color = COLORS["chatbot"]
+            else:
+                color = COLORS["ready"]
+            if color == current_color:
+                return
+            uart.write(f"LED,{color[0]},{color[1]},{color[2]}\n".encode("ascii"))
+            uart.flush()
+            # Drain the ESP32 acknowledgement so its UART TX buffer stays clear.
+            uart.readline()
+            current_color = color
+            print(f"[LED] RGB={color}", flush=True)
+
+        print(f"[LED] UART controller listening on {STATUS_PORT}.", flush=True)
+        update_led()
+
+        while True:
+            while uart.in_waiting:
+                command = uart.readline().decode("ascii", errors="replace").strip()
+                if command in ("VOL,+", "VOL,-", "MUTE"):
+                    listener.sendto(command.encode("ascii"), (ENCODER_HOST, ENCODER_PORT))
+            try:
+                packet, _ = listener.recvfrom(2048)
+            except socket.timeout:
+                continue
+            try:
+                event = json.loads(packet.decode("utf-8"))
+                state = event.get("state")
+                source = event.get("source", "default")
+                if state in ("transaction", "chatbot"):
+                    active[source] = state
+                elif state == "end":
+                    active.pop(source, None)
+                elif state == "error":
+                    error_latched = True
+                    active.clear()
+                    print(f"[LED] Error reported by {source}", flush=True)
+                elif state == "ready":
+                    error_latched = False
+                    active.clear()
+                else:
+                    continue
+                update_led()
+            except (UnicodeDecodeError, json.JSONDecodeError, OSError, serial.SerialException) as error:
+                print(f"[LED] Event/serial error: {error}", flush=True)
+                error_latched = True
+                try:
+                    update_led()
+                except Exception:
+                    pass
+    except serial.SerialException as error:
+        print(f"[LED] Cannot open ESP32 UART {PORT}: {error}", file=sys.stderr, flush=True)
+    finally:
+        if uart is not None and uart.is_open:
+            uart.close()
+        try:
+            lock_file.close()
+        except UnboundLocalError:
+            pass
+
+
+if __name__ == "__main__":
+    serve()

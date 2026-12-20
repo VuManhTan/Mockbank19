@@ -8,6 +8,7 @@ import urllib.error
 import urllib.request
 
 from config import WEB_ORDER_API_URL
+from iot.led_status import set_status
 
 
 class CloudChatBridge:
@@ -68,12 +69,14 @@ class CloudChatBridge:
                         raise RuntimeError("Chatbot không tạo được câu trả lời.")
                 except Exception as error:
                     failure = str(error)[:500]
+                    set_status("error", "web-chat")
                     print(f"[Chat bridge] Lượt chat thất bại: {failure}", flush=True)
                 self._request(
                     "/api/chatbot/bridge/messages/{}/complete".format(message["requestId"]),
                     {"answer": answer, "transcript": transcript, "action": action, "actions": actions, "error": failure},
                 )
             except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
+                set_status("error", "chat-bridge")
                 print(f"[Chat bridge] Backend chưa sẵn sàng: {error}", flush=True)
                 time.sleep(3)
 
@@ -82,6 +85,7 @@ class CloudChatBridge:
             try:
                 self._request("/api/chatbot/bridge/heartbeat", {})
             except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
+                set_status("error", "chat-heartbeat")
                 print(f"[Chat bridge] Heartbeat thất bại: {error}", flush=True)
             time.sleep(8)
 

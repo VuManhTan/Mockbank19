@@ -1,2 +1,9 @@
 edge-tts>=7.2,<8
+gTTS>=2.5,<3
+openai>=1.0,<3
+PyAudio>=0.2.14,<0.3
 pygame>=2.6,<3
+pyserial>=3.5,<4
+python-dotenv>=1.0,<2
+requests>=2.31,<3
+SpeechRecognition>=3.10,<4

@@ -32,6 +32,21 @@ In the deployed setup, Express and the Mock Bank run on Cloud Run. Cloud Run can
 
 Keep the worker running as a systemd service for unattended operation. It checks Firestore every 1.5 seconds by default; set `SPEAKER_POLL_MS` to change the interval.
 
+## Start the Raspberry Pi programs at boot
+
+The project root contains `mockbank.service` and `scripts/run_mockbank.sh`. The service starts the local chatbot, Speaker Worker, ESP32 LED controller, encoder volume handler, an automatic Bluetooth connection loop for the `MockBank Speaker` A2DP sink, and Chromium in kiosk mode at the Web Order page. The LED controller owns the UART; `esp32/encoder_test.py` receives encoder events from it over localhost so the two programs do not compete for the serial port.
+
+Install or refresh the system service after changing these files:
+
+```bash
+sudo cp ~/MockBank/mockbank.service /etc/systemd/system/mockbank.service
+sudo loginctl enable-linger pi
+sudo systemctl daemon-reload
+sudo systemctl enable --now mockbank.service
+```
+
+After a later update, use `sudo systemctl restart mockbank.service`. Check logs with `journalctl -u mockbank.service -f`.
+
 ## Cloud Run configuration
 
 Set `TTS_MODE=queue` on the Cloud Run service. Do not run the direct local TTS path in Cloud Run. Grant the Cloud Run runtime service account Firestore access as described in `FIREBASE_DEPLOY.md`. The Pi worker and Cloud Run must point to the same Firebase project.

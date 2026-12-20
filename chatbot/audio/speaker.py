@@ -8,6 +8,7 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame
 
 from gtts import gTTS
+from iot.led_status import set_status
 
 
 class Speaker:
@@ -108,6 +109,7 @@ class Speaker:
             with open(lock_path, "a") as device_lock:
                 fcntl.flock(device_lock.fileno(), fcntl.LOCK_EX)
                 try:
+                    set_status("chatbot", "local-chatbot")
                     pygame.mixer.music.play()
                     clock_time = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).strftime("%H:%M:%S")
                     print(f"[{clock_time}] [CHATBOT] Bắt đầu phát câu trả lời.", flush=True)
@@ -116,11 +118,14 @@ class Speaker:
                         pygame.time.Clock().tick(20)
                 finally:
                     pygame.mixer.music.stop()
+                    set_status("end", "local-chatbot")
                     fcntl.flock(device_lock.fileno(), fcntl.LOCK_UN)
+                set_status("ready", "local-chatbot")
 
         except Exception as e:
 
             print("[SPEAKER ERROR]", e)
+            set_status("error", "local-chatbot")
 
         finally:
 

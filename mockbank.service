@@ -1,0 +1,25 @@
+[Unit]
+Description=MockBank Raspberry Pi chatbot and speaker worker
+Wants=network-online.target sound.target bluetooth.service user@1000.service
+After=network-online.target sound.target bluetooth.service user@1000.service
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+SupplementaryGroups=audio dialout
+WorkingDirectory=/home/pi/MockBank
+Environment=PYTHONUNBUFFERED=1
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=PULSE_SERVER=unix:/run/user/1000/pulse/native
+Environment=WAYLAND_DISPLAY=wayland-0
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=/home/pi/.Xauthority
+ExecStart=/home/pi/MockBank/scripts/run_mockbank.sh
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target
