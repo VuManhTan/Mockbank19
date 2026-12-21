@@ -83,10 +83,14 @@ class ChatBot:
             return None
 
         if table_intent:
-            table_match = re.search(
+            table_matches = list(re.finditer(
                 r"\bban(?:\s+(?:so|thu))?\s+(0?[1-4]|mot|hai|ba|bon|tu)\b",
                 normalized
-            )
+            ))
+            # Speech transcripts can mention the previously selected table
+            # before correcting it (for example, "bàn 03 ... hôm nay bàn 01").
+            # Use the last explicit table reference as the user's current choice.
+            table_match = table_matches[-1] if table_matches else None
             if table_match:
                 spoken_numbers = {"mot": "1", "hai": "2", "ba": "3", "bon": "4", "tu": "4"}
                 spoken_table = table_match.group(1)
