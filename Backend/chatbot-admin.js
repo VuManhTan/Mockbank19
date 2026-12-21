@@ -10,7 +10,7 @@ const REPORT_INTENTS = new Set([
     "revenue_total", "revenue_compare", "revenue_growth", "revenue_highest_day",
     "orders_today", "orders_paid", "orders_paid_today", "orders_unpaid", "orders_unpaid_today",
     "orders_payment_outcomes", "orders_payment_outcomes_today",
-    "orders_details", "orders_details_today", "orders_details_all",
+    "orders_select", "orders_details", "orders_details_today", "orders_details_all",
     "orders_cancelled", "orders_cancelled_today", "orders_month", "orders_latest", "orders_list_today",
     "products_count", "products_list", "products_price", "products_stock", "products_bestsellers",
     "products_sold_today", "transactions_today", "transactions_today_total", "transactions_total",
@@ -121,6 +121,9 @@ function uniqueTransactions(records) {
 
 function resolveIntent(question, session) {
     const text = normalize(question);
+    const asksOrderField = /\b(mon|ban|tong tien|gia|thoi gian|luc nao|trang thai|thanh toan|ma don)\b/.test(text);
+    if (session.selectedOrderId && asksOrderField && !text.includes("don hang")) return "orders_details";
+    if (text.includes("ma don")) return asksOrderField && !/^.*ma don\s+[a-z]{1,8}[\s-]*\d{2,}\s*$/.test(text) ? "orders_details" : "orders_select";
     if (/^(con )?hom qua$/.test(text) && String(session.lastIntent || "").startsWith("revenue_")) return "revenue_yesterday";
     if ((text.includes("phan tram") || text.includes("tang bao nhieu")) && session.revenueContext) return "revenue_growth";
     if (text.includes("so sanh") && text.includes("doanh thu")) return "revenue_compare";
@@ -140,6 +143,7 @@ function resolveIntent(question, session) {
             }
             return "orders_details";
         }
+        if (text.includes("ma don") && !text.includes("bao nhieu") && !text.includes("la gi")) return "orders_select";
         if (text.includes("that bai") || text.includes("thanh cong") || text.includes("ket qua thanh toan")) {
             return today ? "orders_payment_outcomes_today" : "orders_payment_outcomes";
         }
@@ -195,6 +199,42 @@ function detailedOrder(order) {
     const reason = order.paymentStatus === "FAILED" && order.paymentFailureReason
         ? ` Lý do thất bại: ${order.paymentFailureReason}.` : "";
     return `Mã đơn ${id}; ${table}; các món: ${items}; tổng tiền ${money(order.amount)}; thời gian tạo ${time}; trạng thái ${status}.${reason}`;
+}
+
+function compactId(value) { return normalize(value).replace(/\s+/g, ""); }
+
+function requestedOrderFields(question) {
+    const text = normalize(question);
+    const fields = [];
+    if (text.includes("ma don")) fields.push("id");
+    if (text.includes("ban so") || /\bban\b/.test(text)) fields.push("table");
+    if (text.includes("mon") || text.includes("san pham") || text.includes("mon gi")) fields.push("items");
+    if (text.includes("tong tien") || text.includes("bao nhieu tien") || text.includes("gia tri")) fields.push("amount");
+    if (text.includes("thoi gian") || text.includes("luc nao") || text.includes("ngay nao")) fields.push("time");
+    if (text.includes("trang thai") || text.includes("thanh toan") || text.includes("that bai") || text.includes("thanh cong")) fields.push("status");
+    return [...new Set(fields)];
+}
+
+function formatOrderFields(order, fields) {
+    const id = String(order.orderId || order.id || "không rõ");
+    const paymentStatus = cancelled(order) ? "đã hủy"
+        : order.paymentStatus === "PAID" || order.status === "PAID" ? "thanh toán thành công"
+            : order.paymentStatus === "FAILED" ? `thanh toán thất bại${order.paymentFailureReason ? `, lý do ${order.paymentFailureReason}` : ""}`
+                : "đang chờ thanh toán";
+    const createdAt = asDate(order.createdAt);
+    const values = {
+        id: `Mã đơn ${id}`,
+        table: order.tableId ? `Bàn ${order.tableId}` : "Đơn này chưa lưu số bàn",
+        items: Array.isArray(order.items) && order.items.length
+            ? `Các món: ${order.items.map(item => `${item.name || item.productName || "món chưa rõ"}, số lượng ${Number(item.quantity) || 1}${item.note ? `, ghi chú ${item.note}` : ""}`).join("; ")}`
+            : "Đơn này không có thông tin món được lưu",
+        amount: `Tổng tiền ${money(order.amount)}`,
+        time: Number.isFinite(createdAt.getTime())
+            ? `Thời gian tạo ${createdAt.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`
+            : "Đơn này không có thời gian tạo được lưu",
+        status: `Trạng thái ${paymentStatus}`,
+    };
+    return fields.map(field => values[field]).join(". ");
 }
 
 async function queryAdminReport(question, session, requestedIntent) {
@@ -258,6 +298,26 @@ async function queryAdminReport(question, session, requestedIntent) {
     const todayOrders = orders.filter(order => orderDate(order) === today);
     if (intent.startsWith("orders_")) {
         const latest = [...orders].sort((a, b) => asDate(b.createdAt).getTime() - asDate(a.createdAt).getTime());
+        const normalizedQuestion = normalize(question);
+        const questionId = compactId(normalizedQuestion.match(/(?:ma\s+don\s+)?([a-z]{1,8}[\s-]*\d{2,})/i)?.[1] || "");
+        const matchingOrder = questionId
+            ? orders.find(order => compactId(order.orderId || order.id) === questionId)
+            : session.selectedOrderId
+                ? orders.find(order => compactId(order.orderId || order.id) === compactId(session.selectedOrderId))
+                : null;
+        if (intent === "orders_select" || intent === "orders_details") {
+            if (questionId && !matchingOrder) {
+                return { intent, data: null, answer: `Mình không tìm thấy đơn có mã ${questionId}. Bạn kiểm tra lại mã đơn nhé.` };
+            }
+            const order = matchingOrder;
+            if (!order) return { intent, data: null, answer: "Bạn hãy đọc mã đơn hàng cần tra cứu trước nhé. Mình sẽ chỉ đọc thông tin bạn hỏi." };
+            session.selectedOrderId = String(order.orderId || order.id);
+            const fields = requestedOrderFields(question);
+            if (intent === "orders_select" || fields.length === 0 || (fields.length === 1 && fields[0] === "id")) {
+                return { intent: "orders_select", data: { orderId: session.selectedOrderId }, answer: `Đã chọn đơn ${session.selectedOrderId}. Bạn muốn biết món, số bàn, tổng tiền, thời gian hay trạng thái thanh toán?` };
+            }
+            return { intent, data: { orderId: session.selectedOrderId, fields }, answer: formatOrderFields(order, fields) };
+        }
         if (["orders_details", "orders_details_today", "orders_details_all"].includes(intent)) {
             const selected = intent === "orders_details_today" ? todayOrders : latest;
             const normalizedQuestion = normalize(question);
@@ -266,13 +326,14 @@ async function queryAdminReport(question, session, requestedIntent) {
                 return id && normalizedQuestion.includes(id);
             });
             if (matchingOrder) {
-                return { intent, data: { order: detailedOrder(matchingOrder) }, answer: detailedOrder(matchingOrder) };
+                session.selectedOrderId = String(matchingOrder.orderId || matchingOrder.id);
+                const fields = requestedOrderFields(question);
+                if (fields.length && !(fields.length === 1 && fields[0] === "id")) return { intent, data: { orderId: session.selectedOrderId, fields }, answer: formatOrderFields(matchingOrder, fields) };
+                return { intent: "orders_select", data: { orderId: session.selectedOrderId }, answer: `Đã chọn đơn ${session.selectedOrderId}. Bạn muốn biết món, số bàn, tổng tiền, thời gian hay trạng thái thanh toán?` };
             }
             if (intent === "orders_details") {
-                const order = selected[0];
-                return order
-                    ? { intent, data: { order: detailedOrder(order) }, answer: `Đơn hàng mới nhất. ${detailedOrder(order)}` }
-                    : { intent, data: null, answer: "Không tìm thấy đơn hàng phù hợp." };
+                if (!session.selectedOrderId) return { intent, data: null, answer: "Bạn hãy đọc mã đơn hàng cần tra cứu trước nhé. Mình sẽ chỉ đọc thông tin bạn hỏi." };
+                return { intent, data: null, answer: "Không tìm thấy đơn hàng đã chọn. Bạn hãy đọc lại mã đơn nhé." };
             }
             const rows = selected.slice(0, 20).map(detailedOrder);
             const period = intent === "orders_details_today" ? "hôm nay" : "trong toàn bộ dữ liệu hiện có";

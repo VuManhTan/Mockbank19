@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import unicodedata
 import urllib.error
 import urllib.request
@@ -147,7 +148,7 @@ class AdminResponder:
         "revenue_total", "revenue_compare", "revenue_growth", "revenue_highest_day",
         "orders_today", "orders_paid", "orders_paid_today", "orders_unpaid", "orders_unpaid_today",
         "orders_payment_outcomes", "orders_payment_outcomes_today",
-        "orders_details", "orders_details_today", "orders_details_all",
+        "orders_select", "orders_details", "orders_details_today", "orders_details_all",
         "orders_cancelled", "orders_cancelled_today", "orders_month", "orders_latest", "orders_list_today",
         "products_count", "products_list", "products_price", "products_stock", "products_bestsellers",
         "products_sold_today", "transactions_today", "transactions_today_total", "transactions_total",
@@ -163,6 +164,15 @@ class AdminResponder:
         self.history.clear()
 
     def classify(self, question):
+        normalized = normalize_phrase(question)
+        if re.search(r"(?:ma don\s+)?[a-z]{1,8}\s*\d{2,}", normalized) and not any(
+            term in normalized for term in ("mon gi", "cac mon", "ban so", "tong tien", "thoi gian", "trang thai", "thanh toan")
+        ):
+            return "orders_select"
+        if self.history and "đã chọn đơn" in str(self.history[-1].get("content", "")).lower() and any(
+            term in normalized for term in ("mon", "ban", "tong tien", "thoi gian", "luc nao", "trang thai", "thanh toan")
+        ):
+            return "orders_details"
         instruction = (
             "Phân loại câu hỏi quản trị thành đúng một intent trong danh sách sau: "
             + ", ".join(self.INTENTS)
@@ -185,7 +195,7 @@ class AdminResponder:
             return None
 
     def answer(self, question, report):
-        if str(report.get("intent", "")).startswith("orders_details"):
+        if str(report.get("intent", "")) == "orders_select" or str(report.get("intent", "")).startswith("orders_details"):
             answer = str(report.get("answer") or "Hiện chưa có dữ liệu chi tiết đơn hàng.")
             self.history.extend([
                 {"role": "user", "content": str(question)},
