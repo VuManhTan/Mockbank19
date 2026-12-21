@@ -22,6 +22,8 @@ STATUS_HOST = "127.0.0.1"
 STATUS_PORT = 45454
 ENCODER_HOST = "127.0.0.1"
 ENCODER_PORT = 45455
+POWER_HOST = "127.0.0.1"
+POWER_PORT = 45456
 LOCK_PATH = "/tmp/mockbank-rgb-controller.lock"
 
 COLORS = {
@@ -41,16 +43,29 @@ def serve():
         return
 
     uart = None
+    power_publisher = None
     try:
         listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         listener.bind((STATUS_HOST, STATUS_PORT))
         listener.settimeout(0.5)
+        power_publisher = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         uart = serial.Serial(PORT, BAUD, timeout=0.15, write_timeout=1)
         time.sleep(2)
         uart.reset_input_buffer()
         active = {}
         current_color = None
         error_latched = False
+
+        def route_uart_line(raw_line):
+            command = raw_line.decode("ascii", errors="replace").strip()
+            if command.startswith("POWER,"):
+                # Forward telemetry to the tray over loopback. This process
+                # remains the only owner/reader of the serial device.
+                power_publisher.sendto(
+                    command.encode("ascii"), (POWER_HOST, POWER_PORT)
+                )
+            elif command in ("VOL,+", "VOL,-", "MUTE"):
+                listener.sendto(command.encode("ascii"), (ENCODER_HOST, ENCODER_PORT))
 
         def update_led():
             nonlocal current_color
@@ -66,8 +81,11 @@ def serve():
                 return
             uart.write(f"LED,{color[0]},{color[1]},{color[2]}\n".encode("ascii"))
             uart.flush()
-            # Drain the ESP32 acknowledgement so its UART TX buffer stays clear.
-            uart.readline()
+            # Consume the acknowledgement while preserving any POWER frame
+            # that may have arrived alongside it.
+            response = uart.readline()
+            if response:
+                route_uart_line(response)
             current_color = color
             print(f"[LED] RGB={color}", flush=True)
 
@@ -76,9 +94,7 @@ def serve():
 
         while True:
             while uart.in_waiting:
-                command = uart.readline().decode("ascii", errors="replace").strip()
-                if command in ("VOL,+", "VOL,-", "MUTE"):
-                    listener.sendto(command.encode("ascii"), (ENCODER_HOST, ENCODER_PORT))
+                route_uart_line(uart.readline())
             try:
                 packet, _ = listener.recvfrom(2048)
             except socket.timeout:
@@ -113,6 +129,8 @@ def serve():
     finally:
         if uart is not None and uart.is_open:
             uart.close()
+        if power_publisher is not None:
+            power_publisher.close()
         try:
             lock_file.close()
         except UnboundLocalError:
