@@ -9,6 +9,8 @@ const REPORT_INTENTS = new Set([
     "unknown", "revenue_today", "revenue_yesterday", "revenue_month", "revenue_week",
     "revenue_total", "revenue_compare", "revenue_growth", "revenue_highest_day",
     "orders_today", "orders_paid", "orders_paid_today", "orders_unpaid", "orders_unpaid_today",
+    "orders_payment_outcomes", "orders_payment_outcomes_today",
+    "orders_details", "orders_details_today", "orders_details_all",
     "orders_cancelled", "orders_cancelled_today", "orders_month", "orders_latest", "orders_list_today",
     "products_count", "products_list", "products_price", "products_stock", "products_bestsellers",
     "products_sold_today", "transactions_today", "transactions_today_total", "transactions_total",
@@ -132,6 +134,15 @@ function resolveIntent(question, session) {
     }
     if (text.includes("don hang")) {
         const today = text.includes("hom nay");
+        if (text.includes("chi tiet") || text.includes("thong tin") || text.includes("doc don")) {
+            if (text.includes("tat ca") || text.includes("tung don") || text.includes("cac don")) {
+                return today ? "orders_details_today" : "orders_details_all";
+            }
+            return "orders_details";
+        }
+        if (text.includes("that bai") || text.includes("thanh cong") || text.includes("ket qua thanh toan")) {
+            return today ? "orders_payment_outcomes_today" : "orders_payment_outcomes";
+        }
         if (text.includes("moi nhat") || text.includes("gan nhat")) return "orders_latest";
         if (text.includes("liet ke") || text.includes("danh sach")) return "orders_list_today";
         if (text.includes("huy")) return today ? "orders_cancelled_today" : "orders_cancelled";
@@ -165,6 +176,25 @@ function paymentDate(order) { return dateKey(order.paidAt || order.paymentConfir
 function shortOrder(order) {
     const status = cancelled(order) ? "đã hủy" : paymentState(order) === "paid" ? "đã thanh toán" : paymentState(order) === "unpaid" ? "chưa thanh toán" : String(order.orderStatus || order.status || "chưa rõ");
     return `Đơn ${order.orderId || order.id}, bàn ${order.tableId || "chưa chọn"}, ${money(order.amount)}, ${status}`;
+}
+
+function detailedOrder(order) {
+    const id = String(order.orderId || order.id || "không rõ");
+    const table = order.tableId ? `bàn ${order.tableId}` : "chưa ghi số bàn";
+    const items = Array.isArray(order.items) && order.items.length
+        ? order.items.map(item => `${item.name || item.productName || "món chưa rõ"} số lượng ${Number(item.quantity) || 1}${item.note ? `, ghi chú ${item.note}` : ""}`).join("; ")
+        : "không có thông tin món trong dữ liệu đơn";
+    const createdAt = asDate(order.createdAt);
+    const time = Number.isFinite(createdAt.getTime())
+        ? createdAt.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })
+        : "không có thời gian tạo";
+    const status = cancelled(order) ? "đã hủy"
+        : order.paymentStatus === "PAID" || order.status === "PAID" ? "thanh toán thành công"
+            : order.paymentStatus === "FAILED" ? "thanh toán thất bại"
+                : "đang chờ thanh toán";
+    const reason = order.paymentStatus === "FAILED" && order.paymentFailureReason
+        ? ` Lý do thất bại: ${order.paymentFailureReason}.` : "";
+    return `Mã đơn ${id}; ${table}; các món: ${items}; tổng tiền ${money(order.amount)}; thời gian tạo ${time}; trạng thái ${status}.${reason}`;
 }
 
 async function queryAdminReport(question, session, requestedIntent) {
@@ -228,6 +258,48 @@ async function queryAdminReport(question, session, requestedIntent) {
     const todayOrders = orders.filter(order => orderDate(order) === today);
     if (intent.startsWith("orders_")) {
         const latest = [...orders].sort((a, b) => asDate(b.createdAt).getTime() - asDate(a.createdAt).getTime());
+        if (["orders_details", "orders_details_today", "orders_details_all"].includes(intent)) {
+            const selected = intent === "orders_details_today" ? todayOrders : latest;
+            const normalizedQuestion = normalize(question);
+            const matchingOrder = selected.find(order => {
+                const id = normalize(order.orderId || order.id);
+                return id && normalizedQuestion.includes(id);
+            });
+            if (matchingOrder) {
+                return { intent, data: { order: detailedOrder(matchingOrder) }, answer: detailedOrder(matchingOrder) };
+            }
+            if (intent === "orders_details") {
+                const order = selected[0];
+                return order
+                    ? { intent, data: { order: detailedOrder(order) }, answer: `Đơn hàng mới nhất. ${detailedOrder(order)}` }
+                    : { intent, data: null, answer: "Không tìm thấy đơn hàng phù hợp." };
+            }
+            const rows = selected.slice(0, 20).map(detailedOrder);
+            const period = intent === "orders_details_today" ? "hôm nay" : "trong toàn bộ dữ liệu hiện có";
+            const suffix = selected.length > rows.length ? ` Mình đã đọc ${rows.length} đơn mới nhất trong tổng số ${selected.length} đơn. Hãy nói mã đơn cụ thể để nghe chi tiết đơn khác.` : "";
+            return {
+                intent,
+                data: rows,
+                answer: rows.length
+                    ? `Có ${selected.length} đơn ${period}. ${rows.map((row, index) => `Đơn thứ ${index + 1}. ${row}`).join(" ")}${suffix}`
+                    : `Không có đơn hàng ${period}.`,
+            };
+        }
+        if (intent === "orders_payment_outcomes" || intent === "orders_payment_outcomes_today") {
+            const selected = intent === "orders_payment_outcomes_today" ? todayOrders : orders;
+            const paid = selected.filter(order => order.paymentStatus === "PAID" || order.status === "PAID").length;
+            const failed = selected.filter(order => order.paymentStatus === "FAILED").length;
+            const cancelledCount = selected.filter(cancelled).length;
+            const pending = selected.filter(order => !cancelled(order)
+                && order.paymentStatus !== "PAID" && order.status !== "PAID"
+                && order.paymentStatus !== "FAILED").length;
+            const period = intent === "orders_payment_outcomes_today" ? "hôm nay" : "trong toàn bộ dữ liệu hiện có";
+            return {
+                intent,
+                data: { period, total: selected.length, successful: paid, failed, pending, cancelled: cancelledCount },
+                answer: `${period === "hôm nay" ? "Hôm nay" : "Trong toàn bộ dữ liệu hiện có"} có ${paid} đơn thanh toán thành công, ${failed} đơn thanh toán thất bại, ${pending} đơn đang chờ thanh toán và ${cancelledCount} đơn đã hủy.`,
+            };
+        }
         if (intent === "orders_latest") {
             const order = latest[0];
             return { intent, data: order ? { orderId: order.orderId || order.id, tableId: order.tableId, amount: order.amount, status: order.paymentStatus || order.status, createdAt: order.createdAt } : null, answer: order ? `Đơn hàng mới nhất: ${shortOrder(order)}.` : "Hiện chưa có đơn hàng." };

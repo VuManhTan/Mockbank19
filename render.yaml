@@ -26,6 +26,12 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
+      - key: CHATBOT_BRIDGE_SECRET
+        sync: false
+      - key: CHATBOT_ADMIN_VOICE_ENABLED
+        value: "false"
+      - key: CHATBOT_ADMIN_IDLE_TTL_MS
+        value: 300000
       - key: BANK_ADMIN_USERNAME
         sync: false
       - key: BANK_ADMIN_PASSWORD

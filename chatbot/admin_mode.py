@@ -40,7 +40,7 @@ class AdminModeClient:
     ADMIN_ONLY_PHRASES = (
         "doanh thu", "doanh so", "revenue", "sales", "thu duoc bao nhieu", "tien ban hang", "bao cao kinh doanh", "thong ke", "giao dich",
         "tong so don", "bao nhieu don", "so don hang", "don moi nhat", "don gan nhat", "don hang hom nay", "don bi huy", "don chua thanh toan",
-        "don da thanh toan", "giao dich hom nay", "tong tien chuyen khoan",
+        "don da thanh toan", "chi tiet don", "thong tin don hang", "thong tin cua tung don", "tung don hang", "doc don hang", "giao dich hom nay", "tong tien chuyen khoan",
         "tien chuyen khoan", "tong so tien giao dich", "tong so san pham", "bao nhieu san pham", "san pham hien co", "san pham ban chay", "ton kho",
         "ban duoc bao nhieu san pham", "so luong san pham da ban",
     )
@@ -146,6 +146,8 @@ class AdminResponder:
         "unknown", "revenue_today", "revenue_yesterday", "revenue_month", "revenue_week",
         "revenue_total", "revenue_compare", "revenue_growth", "revenue_highest_day",
         "orders_today", "orders_paid", "orders_paid_today", "orders_unpaid", "orders_unpaid_today",
+        "orders_payment_outcomes", "orders_payment_outcomes_today",
+        "orders_details", "orders_details_today", "orders_details_all",
         "orders_cancelled", "orders_cancelled_today", "orders_month", "orders_latest", "orders_list_today",
         "products_count", "products_list", "products_price", "products_stock", "products_bestsellers",
         "products_sold_today", "transactions_today", "transactions_today_total", "transactions_total",
@@ -183,6 +185,14 @@ class AdminResponder:
             return None
 
     def answer(self, question, report):
+        if str(report.get("intent", "")).startswith("orders_details"):
+            answer = str(report.get("answer") or "Hiện chưa có dữ liệu chi tiết đơn hàng.")
+            self.history.extend([
+                {"role": "user", "content": str(question)},
+                {"role": "assistant", "content": answer},
+            ])
+            self.history = self.history[-8:]
+            return answer
         if report.get("data") is None or report.get("data") == []:
             answer = str(report.get("answer") or "Hiện chưa có dữ liệu cho câu hỏi này.")
             self.history.extend([

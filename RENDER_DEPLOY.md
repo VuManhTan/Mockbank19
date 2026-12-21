@@ -11,6 +11,9 @@ Firebase Hosting remains the public frontend at `https://loathongbaochuyenkhoan-
    - `AUTH_TOKEN_SECRET`: a random secret of at least 32 characters.
    - `MOCK_BANK_WEBHOOK_SECRET`: the same webhook secret used by the mock payment flow.
    - `ADMIN_USERNAME` and `ADMIN_PASSWORD`: the admin credentials.
+   - `CHATBOT_BRIDGE_SECRET`: the same generated device secret configured in `chatbot/.env` on the Raspberry Pi.
+   - `CHATBOT_ADMIN_VOICE_ENABLED`: remains `false` by default. Set it to `true` only after deciding how to prevent people near the kiosk from activating admin reports.
+   - `CHATBOT_ADMIN_IDLE_TTL_MS`: optional admin-session idle expiry in milliseconds (default `300000`, minimum `60000`).
 4. Wait for the service deploy to finish. Its URL must match the API URL in `Backend/public/api-client.js`. If Render assigns a different `onrender.com` hostname, update that file and redeploy Firebase Hosting.
 5. Check `https://mockbank-loathongbaochuyenkhoan-aaab1.onrender.com/health`; the response should be `{"status":"ok"}`.
 
