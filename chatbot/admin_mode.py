@@ -170,7 +170,7 @@ class AdminResponder:
         ):
             return "orders_select"
         if self.history and "đã chọn đơn" in str(self.history[-1].get("content", "")).lower() and any(
-            term in normalized for term in ("mon", "ban", "tong tien", "thoi gian", "luc nao", "trang thai", "thanh toan")
+            term in normalized for term in ("mon", "ban", "tong tien", "thoi gian", "luc nao", "trang thai", "thanh toan", "tat ca", "day du", "toan bo thong tin")
         ):
             return "orders_details"
         instruction = (

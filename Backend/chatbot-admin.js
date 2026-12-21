@@ -121,7 +121,7 @@ function uniqueTransactions(records) {
 
 function resolveIntent(question, session) {
     const text = normalize(question);
-    const asksOrderField = /\b(mon|ban|tong tien|gia|thoi gian|luc nao|trang thai|thanh toan|ma don)\b/.test(text);
+    const asksOrderField = /\b(mon|ban|tong tien|gia|thoi gian|luc nao|trang thai|thanh toan|ma don|tat ca|day du)\b/.test(text);
     if (session.selectedOrderId && asksOrderField && !text.includes("don hang")) return "orders_details";
     if (text.includes("ma don")) return asksOrderField && !/^.*ma don\s+[a-z]{1,8}[\s-]*\d{2,}\s*$/.test(text) ? "orders_details" : "orders_select";
     if (/^(con )?hom qua$/.test(text) && String(session.lastIntent || "").startsWith("revenue_")) return "revenue_yesterday";
@@ -205,6 +205,9 @@ function compactId(value) { return normalize(value).replace(/\s+/g, ""); }
 
 function requestedOrderFields(question) {
     const text = normalize(question);
+    if (text.includes("tat ca") || text.includes("day du") || text.includes("toan bo thong tin")) {
+        return ["id", "table", "items", "amount", "time", "status"];
+    }
     const fields = [];
     if (text.includes("ma don")) fields.push("id");
     if (text.includes("ban so") || /\bban\b/.test(text)) fields.push("table");
