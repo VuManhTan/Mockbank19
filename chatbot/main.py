@@ -143,6 +143,7 @@ def main():
             speaker.speak(
                 "Tôi đây! Bạn muốn đặt món gì?"
             )
+            last_interaction_at = time.monotonic()
 
             # =================================
             # STATE 2: ACTIVE
@@ -152,10 +153,15 @@ def main():
 
                 print("\n[Gokku] Đang chờ yêu cầu của bạn...")
 
-                question = microphone.listen(
-                    timeout=INACTIVITY_TIMEOUT,
-                    phrase_time_limit=10
-                )
+                remaining_timeout = INACTIVITY_TIMEOUT - (time.monotonic() - last_interaction_at)
+                if remaining_timeout <= 0:
+                    microphone.last_status = "timeout"
+                    question = None
+                else:
+                    question = microphone.listen(
+                        timeout=remaining_timeout,
+                        phrase_time_limit=10
+                    )
 
                 # 30 giây không có đối thoại thì quay lại chờ wake word.
                 if microphone.last_status == "timeout":
@@ -187,7 +193,9 @@ def main():
 
                 # Không nhận diện được câu nói
                 if not question:
-
+                    # Ambient noise or unclear speech must not restart the idle deadline.
+                    if microphone.last_status == "unrecognized":
+                        print("[MIC] Không nhận diện được lời nói; vẫn giữ nguyên thời gian chờ ngủ.", flush=True)
                     continue
 
                 normalized_question = question.lower().strip()
@@ -203,6 +211,7 @@ def main():
                     admin_responder = None
                     print("[MODE] Trở về USER MODE.", flush=True)
                     speaker.speak("Đã thoát chế độ quản trị. Chatbot trở về chế độ người dùng.")
+                    last_interaction_at = time.monotonic()
                     continue
 
                 # The spoken phrase is only a request to authenticate. It is
@@ -229,6 +238,7 @@ def main():
                         client.token = None
                         print("[MODE] Backend từ chối kích hoạt Admin Mode.", flush=True)
                         speaker.speak("Không thể xác thực quyền quản trị.")
+                    last_interaction_at = time.monotonic()
                     continue
 
                 # Go back to wake-word listening without stopping the service.
@@ -258,10 +268,12 @@ def main():
                             answer = "Hiện không thể đọc dữ liệu quản trị từ máy chủ."
                     print("\n[GOKKU ADMIN]:", answer)
                     speaker.speak(answer)
+                    last_interaction_at = time.monotonic()
                     continue
 
                 if AdminModeClient.is_admin_data_question(question):
                     speaker.speak("Chức năng này chỉ khả dụng trong chế độ quản trị.")
+                    last_interaction_at = time.monotonic()
                     continue
 
                 # Người dùng muốn kết thúc
@@ -272,6 +284,7 @@ def main():
                     speaker.speak(
                         "Tạm biệt! Khi cần, hãy gọi Gokku nhé."
                     )
+                    last_interaction_at = time.monotonic()
 
                     if not active_kiosk_session:
                         local_chatbot.reset()
@@ -304,6 +317,7 @@ def main():
                     except Exception as error:
                         print("[KIOSK SYNC] Không ghi được lượt thoại lên kiosk:", error)
                         set_status("error", "kiosk-turn-start")
+                        last_interaction_at = time.monotonic()
                         continue
                     with state["lock"]:
                         if kiosk_history_version > state["history_version"]:
@@ -333,6 +347,7 @@ def main():
 
                 print("\n[GOKKU]:", answer)
                 speaker.speak(answer)
+                last_interaction_at = time.monotonic()
                 if kiosk_session and terminal_request_id:
                     try:
                         cloud_bridge.finish_kiosk_speech(kiosk_session, terminal_request_id)
