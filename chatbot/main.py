@@ -214,6 +214,7 @@ def main():
                     set_status("error", "kiosk-session")
 
                 if kiosk_session:
+                    print("[KIOSK SYNC] Đang xử lý lệnh trên Web Order tại quầy.", flush=True)
                     state = get_web_chat_state(kiosk_session)
                     chatbot = state["chatbot"]
                     order_manager = chatbot.order_manager
@@ -243,6 +244,13 @@ def main():
                     chatbot = local_chatbot
                     order_manager = local_order_manager
                     answer = chatbot.ask(question)
+                    if chatbot.last_ui_actions:
+                        print("[KIOSK SYNC] Không gửi được UI action vì chưa có phiên Web Order tại quầy.", flush=True)
+                        chatbot.last_ui_actions = []
+                        answer = (
+                            "Mình chưa kết nối được Web Order tại quầy nên chưa thực hiện thao tác. "
+                            "Hãy mở trang Web Order tại quầy rồi nói lại nhé."
+                        )
 
                 print("\n[GOKKU]:", answer)
                 speaker.speak(answer)

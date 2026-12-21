@@ -19,6 +19,8 @@
   let sessionPromise = null;
   let appliedCartVersion = -1;
   let historyVersion = null;
+  let messageCursor = '';
+  let activeTurn = false;
   const reportedActions = new Set();
 
   const states = {
@@ -73,6 +75,7 @@
     conversation.replaceChildren();
     renderedRequests.clear();
     reportedActions.clear();
+    messageCursor = '';
     addMessage('bot', WELCOME_MESSAGE);
   }
 
@@ -137,7 +140,9 @@
     pollInFlight = true;
     try {
       const current = await ensureSession();
-      const response = await apiFetch(`/api/chatbot/sessions/${encodeURIComponent(current.sessionId)}/messages`, {
+      const messagesUrl = new URL(`/api/chatbot/sessions/${encodeURIComponent(current.sessionId)}/messages`, location.origin);
+      if (messageCursor) messagesUrl.searchParams.set('since', messageCursor);
+      const response = await apiFetch(messagesUrl.toString(), {
         headers: { 'X-Chat-Session-Token': current.sessionToken }
       });
       const data = await response.json();
@@ -146,6 +151,9 @@
       if (historyVersion !== null && serverHistoryVersion > historyVersion) resetConversationView();
       if (historyVersion !== null && serverHistoryVersion < historyVersion) return;
       historyVersion = serverHistoryVersion;
+      for (const message of data.messages || []) {
+        if (message.updatedAt && (!messageCursor || message.updatedAt > messageCursor)) messageCursor = message.updatedAt;
+      }
       if (data.cart && Number(data.cart.version) > appliedCartVersion) {
         window.MockBankOrderUI?.applyRemoteCart?.(data.cart);
         appliedCartVersion = Number(data.cart.version);
@@ -163,6 +171,7 @@
           addMessage('bot', message.answer, `${message.requestId}-answer`);
           if (Array.isArray(message.actions) && message.actions.length && window.MockBankUIActionController) {
             try {
+              const actionWasApplied = window.MockBankUIActionController.hasApplied?.(message.requestId) === true;
               const results = await window.MockBankUIActionController.apply(message.requestId, message.actions);
               if (!reportedActions.has(message.requestId)) {
                 const actionResponse = await apiFetch(`/api/chatbot/sessions/${encodeURIComponent(current.sessionId)}/actions`, {
@@ -172,7 +181,7 @@
                 });
                 if (actionResponse.ok) reportedActions.add(message.requestId);
               }
-              if (message.actions.some(action => action.type === 'OPEN_CHECKOUT') && results.every(result => result.success)) {
+              if (!actionWasApplied && message.actions.some(action => action.type === 'OPEN_CHECKOUT') && results.every(result => result.success)) {
                 window.MockBankOrderUI?.navigateCheckout?.();
                 return;
               }
@@ -191,21 +200,23 @@
       else if (audioFailed || (!data.availability?.speakerAvailable && (data.messages || []).some(message => message.speak && ['PENDING', 'PREPARING', 'PROCESSING', 'CANCEL_REQUESTED'].includes(message.audioStatus)))) window.MockBankAssistantUI?.setState('error', 'Không kết nối được loa Raspberry Pi. Âm thanh không phát trên trình duyệt.');
       else if (hasProcessing) window.MockBankAssistantUI?.setState('thinking');
       else if (status.dataset.state === 'thinking' || status.dataset.state === 'error') window.MockBankAssistantUI?.setState('idle');
+      activeTurn = hasProcessing || isSpeaking;
     } catch (error) {
       window.MockBankAssistantUI?.setState('error', error.message || 'Chưa kết nối được với trợ lý');
+      activeTurn = false;
     } finally {
       pollInFlight = false;
+      if (pollTimer) pollTimer = setTimeout(pollMessages, activeTurn ? 1500 : 10000);
     }
   }
 
   function startPolling() {
     if (pollTimer) return;
-    pollMessages();
-    pollTimer = setInterval(pollMessages, 1500);
+    pollTimer = setTimeout(pollMessages, 0);
   }
 
   function stopPolling() {
-    clearInterval(pollTimer);
+    clearTimeout(pollTimer);
     pollTimer = null;
   }
 

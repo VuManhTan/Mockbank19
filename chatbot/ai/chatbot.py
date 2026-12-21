@@ -35,6 +35,30 @@ class ChatBot:
     def _record_ui_action(self, action_type, **payload):
         self.last_ui_actions.append({"type": action_type, **payload})
 
+    def _trim_conversation_history(self):
+        history = self.conversation_history
+        start = max(0, len(history) - self.max_history)
+
+        # Keep every function_call_output together with its originating call.
+        # Cutting the history at an arbitrary item can leave an invalid output
+        # that the Responses API rejects on the next turn.
+        while start < len(history):
+            available_call_ids = set()
+            has_orphan_output = False
+            for item in history[start:]:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("type") == "function_call":
+                    available_call_ids.add(item.get("call_id"))
+                elif item.get("type") == "function_call_output" and item.get("call_id") not in available_call_ids:
+                    has_orphan_output = True
+                    break
+            if not has_orphan_output:
+                break
+            start += 1
+
+        self.conversation_history = history[start:]
+
     @staticmethod
     def _normalize_intent(text):
         text = unicodedata.normalize("NFD", text.lower().replace("đ", "d"))
@@ -46,7 +70,8 @@ class ChatBot:
         normalized = self._normalize_intent(question)
         table_intent = any(phrase in normalized for phrase in (
             "chon ban", "ve ban", "tro ve ban", "quay ve ban", "chon lai ban",
-            "mo chon ban", "hien chon ban"
+            "mo chon ban", "hien chon ban", "doi ban", "doi sang ban",
+            "chuyen ban", "chuyen sang ban", "sang ban", "mo ban"
         ))
         menu_intent = any(phrase in normalized for phrase in (
             "chon menu", "ve menu", "tro ve menu", "quay ve menu", "chon lai menu",
@@ -57,13 +82,32 @@ class ChatBot:
         if not action:
             return None
 
-        self._record_ui_action(action)
-        answer = "Mình mở phần chọn bàn nhé." if table_intent else "Mình mở thực đơn nhé."
+        if table_intent:
+            table_match = re.search(
+                r"\bban(?:\s+(?:so|thu))?\s+(0?[1-4]|mot|hai|ba|bon|tu)\b",
+                normalized
+            )
+            if table_match:
+                spoken_numbers = {"mot": "1", "hai": "2", "ba": "3", "bon": "4", "tu": "4"}
+                spoken_table = table_match.group(1)
+                table_id = f"0{spoken_numbers.get(spoken_table, spoken_table.lstrip('0'))}"
+                result = self.order_manager.select_table(table_id)
+                if result.get("success"):
+                    self._record_ui_action("SELECT_TABLE", tableId=table_id)
+                    answer = f"Đã chọn bàn {table_id}."
+                else:
+                    answer = str(result.get("message") or "Mình chưa chọn được bàn. Bạn thử lại nhé.")
+            else:
+                self._record_ui_action(action)
+                answer = "Mình mở phần chọn bàn nhé."
+        else:
+            self._record_ui_action(action)
+            answer = "Mình mở thực đơn nhé."
         self.conversation_history.extend([
             {"role": "user", "content": question.strip()},
             {"role": "assistant", "content": answer}
         ])
-        self.conversation_history = self.conversation_history[-self.max_history:]
+        self._trim_conversation_history()
         if request_id:
             self.completed_web_requests[request_id] = {
                 "answer": answer, "action": None, "actions": list(self.last_ui_actions)
@@ -96,7 +140,7 @@ class ChatBot:
             {"role": "user", "content": question.strip()},
             {"role": "assistant", "content": answer}
         ])
-        self.conversation_history = self.conversation_history[-self.max_history:]
+        self._trim_conversation_history()
         if request_id:
             self.completed_web_requests[request_id] = {
                 "answer": answer, "action": None, "actions": []
@@ -126,7 +170,7 @@ class ChatBot:
             })
 
     def _get_tools(self):
-        return [
+        tools = [
             {
                 "type": "function",
                 "name": "show_menu",
@@ -168,13 +212,42 @@ class ChatBot:
             {
                 "type": "function",
                 "name": "search_menu",
-                "description": "Tìm món ăn trong thực đơn Web Order.",
+                "description": "Tra cứu nội bộ món trong thực đơn để trả lời hoặc xác định product ID cần thêm vào giỏ. Không lọc danh sách đang hiển thị trên Web Order.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "keyword": {
                             "type": "string",
                             "description": "Tên hoặc từ khóa món ăn."
+                        }
+                    },
+                    "required": ["keyword"],
+                    "additionalProperties": False
+                },
+                "strict": True
+            },
+            {
+                "type": "function",
+                "name": "list_menu",
+                "description": "Lấy toàn bộ danh sách món đang có trong Web Order để kể tên hoặc trả lời khách hỏi còn món nào. Chỉ đọc dữ liệu, không lọc giao diện và không thêm món vào giỏ.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": False
+                },
+                "strict": True
+            },
+            {
+                "type": "function",
+                "name": "filter_menu",
+                "description": "Tìm và lọc danh sách món đang hiển thị trên Web Order. Chỉ dùng khi khách yêu cầu tìm/lọc món trên màn hình, không dùng khi tra món nội bộ để thêm vào giỏ.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "keyword": {
+                            "type": "string",
+                            "description": "Tên hoặc từ khóa món cần hiển thị trên Web Order."
                         }
                     },
                     "required": ["keyword"],
@@ -269,8 +342,7 @@ class ChatBot:
                 "type": "function",
                 "name": "prepare_checkout",
                 "description": (
-                    "Chuẩn bị giỏ hàng để chuyển sang giao diện "
-                    "checkout khi người dùng muốn thanh toán."
+                    "Khi khách muốn thanh toán, lấy bàn đã lưu trong giỏ Web Order, mở giỏ và chuyển đến checkout. Chỉ báo thiếu bàn nếu phiên Web Order thật sự chưa có bàn. Chưa tạo đơn và chưa chọn phương thức thanh toán."
                 ),
                 "parameters": {
                     "type": "object",
@@ -282,11 +354,23 @@ class ChatBot:
             },
             {
                 "type": "function",
+                "name": "choose_payment_method",
+                "description": "Sau khi khách chọn QR hoặc tiền mặt ở bước checkout, dùng phương thức khách vừa nói để gửi yêu cầu tạo đơn trên Web Order. Lấy bàn hiện tại từ giỏ Web Order, không hỏi lại số bàn.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "payment_method": {"type": "string", "enum": ["QR", "CASH"]}
+                    },
+                    "required": ["payment_method"],
+                    "additionalProperties": False
+                },
+                "strict": True
+            },
+            {
+                "type": "function",
                 "name": "place_order",
                 "description": (
-                    "Xử lý yêu cầu đặt đơn sau khi khách xác nhận và chọn bàn "
-                    "cùng phương thức thanh toán. Trong phiên Web Order, chỉ mở "
-                    "bước xác nhận checkout; không tự tạo đơn."
+                    "Tạo đơn cho phiên đặt hàng local không ghép với Web Order kiosk. Với Web Order kiosk, dùng prepare_checkout trước rồi choose_payment_method sau khi khách chọn QR hoặc tiền mặt."
                 ),
                 "parameters": {
                     "type": "object",
@@ -306,6 +390,9 @@ class ChatBot:
                 "strict": True
             }
         ]
+        if self.order_manager.shared_session_id:
+            return [tool for tool in tools if tool["name"] != "place_order"]
+        return [tool for tool in tools if tool["name"] != "choose_payment_method"]
 
     def _execute_tool(self, name, arguments):
         try:
@@ -329,11 +416,6 @@ class ChatBot:
                 products = self.order_manager.search_products(
                     args["keyword"]
                 )
-                self._record_ui_action(
-                    "SEARCH_PRODUCT",
-                    keyword=args["keyword"]
-                )
-
                 return {
                     "success": True,
                     "products": [
@@ -348,6 +430,27 @@ class ChatBot:
                         }
                         for p in products
                     ]
+                }
+
+            if name == "list_menu":
+                products = self.order_manager.get_menu_for_ai()
+                return {
+                    "success": bool(products),
+                    "products": products,
+                    "message": "Đây là toàn bộ món đang có trong thực đơn." if products else "Thực đơn hiện chưa có món."
+                }
+
+            if name == "filter_menu":
+                products = self.order_manager.search_products(args["keyword"])
+                if products:
+                    self._record_ui_action("SEARCH_PRODUCT", keyword=args["keyword"])
+                return {
+                    "success": bool(products),
+                    "products": [
+                        {"id": str(p.get("id")), "name": p.get("name"), "price": p.get("price")}
+                        for p in products
+                    ],
+                    "message": "Đã lọc danh sách món trên Web Order." if products else "Không tìm thấy món phù hợp."
                 }
 
             if name == "show_product_details":
@@ -424,7 +527,15 @@ class ChatBot:
                 return result
 
             if name == "prepare_checkout":
-                items = self.order_manager.get_checkout_items()
+                shared_cart = None
+                if self.order_manager.shared_session_id:
+                    shared_cart = self.order_manager._shared_cart()
+                    items = [
+                        {"productId": item["id"], "quantity": item["quantity"], "note": item.get("note", "")}
+                        for item in shared_cart.get("items", [])
+                    ]
+                else:
+                    items = self.order_manager.get_checkout_items()
 
                 if not items:
                     return {
@@ -432,25 +543,53 @@ class ChatBot:
                         "message": "Giỏ hàng đang trống."
                     }
 
+                table_id = (shared_cart or {}).get("tableId") or self.order_manager.table_id
+                if str(table_id or "") not in {"01", "02", "03", "04"}:
+                    return {
+                        "success": False,
+                        "message": "Chưa có bàn được chọn trong Web Order. Hãy chọn bàn trước khi thanh toán."
+                    }
+
                 self.last_action = {
                     "type": "checkout",
                     "items": items,
                     "total": self.order_manager.get_total(),
-                    "tableId": self.order_manager.table_id
+                    "tableId": table_id
                 }
                 self._record_ui_action("OPEN_CART")
-                self._record_ui_action("SHOW_ORDER_SUMMARY")
+                self._record_ui_action("OPEN_CHECKOUT")
 
                 return {
                     "success": True,
-                    "message": (
-                        "Giỏ hàng đã được chuẩn bị. "
-                        "Chưa tạo đơn hàng và chưa chọn phương thức "
-                        "thanh toán."
-                    ),
+                    "message": "Đã mở giỏ và bước checkout.",
                     "items": items,
                     "total": self.order_manager.get_total(),
-                    "tableId": self.order_manager.table_id
+                    "tableId": table_id
+                }
+
+            if name == "choose_payment_method":
+                if not self.order_manager.shared_session_id:
+                    return {"success": False, "message": "Chưa có phiên Web Order tại quầy để gửi đơn."}
+                cart = self.order_manager._shared_cart()
+                table_id = str(cart.get("tableId") or "")
+                if not cart.get("items"):
+                    return {"success": False, "message": "Giỏ hàng đang trống."}
+                if table_id not in {"01", "02", "03", "04"}:
+                    return {"success": False, "message": "Giỏ Web Order chưa có bàn. Hãy chọn bàn trước."}
+                payment_method = str(args["payment_method"]).upper()
+                if payment_method not in {"QR", "CASH"}:
+                    return {"success": False, "message": "Chọn thanh toán QR hoặc tiền mặt."}
+                self.last_action = {
+                    "type": "checkout",
+                    "tableId": table_id,
+                    "paymentMethod": payment_method
+                }
+                self._record_ui_action("SELECT_PAYMENT_METHOD", paymentMethod=payment_method)
+                return {
+                    "success": True,
+                    "message": "Đã nhận phương thức thanh toán; Web Order đang ghi nhận đơn.",
+                    "tableId": table_id,
+                    "paymentMethod": payment_method
                 }
 
             if name == "place_order":
@@ -458,19 +597,20 @@ class ChatBot:
                 # explicit payment choice before the order API is called.
                 if self.order_manager.shared_session_id and self.order_manager.defer_checkout:
                     cart = self.order_manager._shared_cart()
-                    table_id = str(args["table_id"])
                     if not cart.get("items"):
                         return {"success": False, "message": "Giỏ hàng đang trống."}
-                    if cart.get("tableId") != table_id:
-                        return {"success": False, "message": "Bàn được chọn không khớp với bàn trong Web Order. Vui lòng chọn lại bàn."}
+                    table_id = str(cart.get("tableId") or "")
+                    if table_id not in {"01", "02", "03", "04"}:
+                        return {"success": False, "message": "Web Order chưa có bàn được chọn."}
+                    payment_method = str(args["payment_method"]).upper()
                     self.last_action = {"type": "checkout", "tableId": table_id, "paymentMethod": args["payment_method"]}
-                    self._record_ui_action("OPEN_CHECKOUT")
+                    self._record_ui_action("SELECT_PAYMENT_METHOD", paymentMethod=payment_method)
                     return {
                         "success": True,
-                        "status": "AWAITING_CUSTOMER_CONFIRMATION",
-                        "message": "Đã mở bước xác nhận đơn hàng. Chọn phương thức thanh toán trên Web Order để gửi đơn.",
+                        "status": "SUBMITTING_FROM_CHECKOUT",
+                        "message": "Đã nhận phương thức thanh toán. Web Order đang ghi nhận đơn.",
                         "tableId": table_id,
-                        "paymentMethod": args["payment_method"]
+                        "paymentMethod": payment_method
                     }
 
                 result = self.order_manager.create_order(
@@ -510,7 +650,7 @@ class ChatBot:
                 "message": (
                     "Không thể tải thực đơn từ Web Order. Hãy báo khách hiện chưa kết nối được hệ thống thực đơn; "
                     "không kết luận rằng nhà hàng không có món."
-                    if name == "search_menu"
+                    if name in {"search_menu", "filter_menu", "list_menu"}
                     else "Không thể thực hiện thao tác này."
                 )
             }
@@ -529,6 +669,7 @@ class ChatBot:
 
         self.last_action = None
         self.last_ui_actions = []
+        self._trim_conversation_history()
 
         clock_answer = self._handle_clock_shortcut(question, request_id)
         if clock_answer is not None:
@@ -620,9 +761,7 @@ class ChatBot:
                 "content": answer
             })
 
-            self.conversation_history = (
-                self.conversation_history[-self.max_history:]
-            )
+            self._trim_conversation_history()
 
             if request_id:
                 self.completed_web_requests[request_id] = {

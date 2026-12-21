@@ -15,10 +15,12 @@ const LEASE_MS = 5 * 60 * 1000;
 const UI_ACTION_TYPES = new Set([
     "SHOW_MENU", "OPEN_CART", "CLOSE_CART", "SEARCH_PRODUCT", "SCROLL_TO_PRODUCT", "OPEN_PRODUCT_DETAILS",
     "HIGHLIGHT_PRODUCT", "ADD_TO_CART", "REMOVE_FROM_CART", "UPDATE_QUANTITY",
-    "SELECT_TABLE", "SHOW_TABLE_SELECTION", "SHOW_ORDER_SUMMARY", "OPEN_CHECKOUT", "CLOSE_CHATBOT"
+    "SELECT_TABLE", "SELECT_PAYMENT_METHOD", "SHOW_TABLE_SELECTION", "SHOW_ORDER_SUMMARY", "OPEN_CHECKOUT", "CLOSE_CHATBOT"
 ]);
 const BRIDGE_SECRET = process.env.CHATBOT_BRIDGE_SECRET || "";
 let lastChatbotHeartbeatWrite = 0;
+let availabilityCache = null;
+let availabilityCacheUntil = 0;
 
 function hash(value) {
     return crypto.createHash("sha256").update(String(value)).digest("hex");
@@ -59,6 +61,7 @@ function sanitizeUiActions(actions) {
             return [{ type, productId: action.productId }];
         }
         if (type === "SELECT_TABLE") return /^0[1-4]$/.test(String(action.tableId || "")) ? [{ type, tableId: String(action.tableId) }] : [];
+        if (type === "SELECT_PAYMENT_METHOD") return ["QR", "CASH"].includes(String(action.paymentMethod || "").toUpperCase()) ? [{ type, paymentMethod: String(action.paymentMethod).toUpperCase() }] : [];
         return [{ type }];
     });
 }
@@ -91,18 +94,21 @@ async function lastActionContext(sessionId) {
 }
 
 async function recordChatbotHeartbeat() {
-    if (Date.now() - lastChatbotHeartbeatWrite < 6_000) return;
+    if (Date.now() - lastChatbotHeartbeatWrite < 25_000) return;
     lastChatbotHeartbeatWrite = Date.now();
     await heartbeats.doc("chatbot").set({ lastSeen: new Date().toISOString() }, { merge: true });
 }
 
 async function getAvailability() {
+    if (availabilityCache && Date.now() < availabilityCacheUntil) return availabilityCache;
     const [chatbot, speaker] = await Promise.all([
         heartbeats.doc("chatbot").get(),
         heartbeats.doc("speaker").get()
     ]);
-    const fresh = snapshot => snapshot.exists && Date.now() - Date.parse(snapshot.get("lastSeen") || "") < 20_000;
-    return { chatbotAvailable: fresh(chatbot), speakerAvailable: fresh(speaker) };
+    const fresh = snapshot => snapshot.exists && Date.now() - Date.parse(snapshot.get("lastSeen") || "") < 60_000;
+    availabilityCache = { chatbotAvailable: fresh(chatbot), speakerAvailable: fresh(speaker) };
+    availabilityCacheUntil = Date.now() + 15_000;
+    return availabilityCache;
 }
 
 async function createSession() {
@@ -433,14 +439,21 @@ async function enqueueAudio(sessionId, sessionToken, requestId, audio, speak = t
     return { requestId, status: "PENDING" };
 }
 
-async function listMessages(sessionId, sessionToken) {
+async function listMessages(sessionId, sessionToken, since = "") {
     const session = await authorizeSession(sessionId, sessionToken);
     if (!session) {
         const error = new Error("CHAT_SESSION_INVALID");
         error.status = 401;
         throw error;
     }
-    const snapshot = await requests.where("sessionId", "==", sessionId).limit(50).get();
+    let messageQuery = requests.where("sessionId", "==", sessionId);
+    const sinceTime = Date.parse(String(since || ""));
+    if (Number.isFinite(sinceTime) && sinceTime > 0) {
+        messageQuery = messageQuery
+            .where("updatedAt", ">=", new Date(sinceTime).toISOString())
+            .orderBy("updatedAt", "asc");
+    }
+    const snapshot = await messageQuery.limit(50).get();
     const messages = snapshot.docs.map(doc => {
         const value = doc.data();
         return {
@@ -461,7 +474,11 @@ async function listMessages(sessionId, sessionToken) {
     return {
         messages,
         historyVersion: Number(session.get("historyVersion") || 0),
-        cart: await getSessionCart(sessionId, sessionToken),
+        cart: {
+            items: Array.isArray(session.get("cartItems")) ? session.get("cartItems") : [],
+            tableId: session.get("tableId") || null,
+            version: Number(session.get("cartVersion") || 0)
+        },
         availability: await getAvailability()
     };
 }
@@ -533,14 +550,11 @@ async function cancelSessionAudio(sessionId, sessionToken) {
 }
 
 async function claimNextMessage() {
-    const [pending, processing] = await Promise.all([
-        requests.where("status", "==", "PENDING").limit(30).get(),
-        requests.where("status", "==", "PROCESSING").limit(30).get()
-    ]);
+    const queue = await requests.where("status", "in", ["PENDING", "PROCESSING"]).limit(60).get();
     const now = Date.now();
     const ordered = [
-        ...pending.docs,
-        ...processing.docs.filter(doc => Date.parse(doc.get("leaseUntil") || "") <= now)
+        ...queue.docs.filter(doc => doc.get("status") === "PENDING"),
+        ...queue.docs.filter(doc => doc.get("status") === "PROCESSING" && Date.parse(doc.get("leaseUntil") || "") <= now)
     ].sort((a, b) => String(a.get("createdAt")).localeCompare(String(b.get("createdAt"))));
     for (const candidate of ordered) {
         const claimed = await db.runTransaction(async transaction => {

@@ -1,10 +1,44 @@
 
 import io
+import time
 import speech_recognition as sr
 
 
-# PyAudio index from `sr.Microphone.list_microphone_names()` on this Pi.
-MICROPHONE_DEVICE_INDEX = 1  # AB13X USB Audio (ALSA hw:3,0)
+# Device indexes can change when ALSA devices appear in a different order.
+# Prefer the USB mic by name, then use the first device that supports capture.
+MICROPHONE_DEVICE_NAME = "AB13X USB Audio"
+_microphone_device_index = None
+
+
+def find_microphone_device_index():
+    global _microphone_device_index
+    if _microphone_device_index is not None:
+        return _microphone_device_index
+
+    pyaudio = sr.Microphone.get_pyaudio()
+    preferred = MICROPHONE_DEVICE_NAME.casefold()
+
+    for attempt in range(5):
+        audio = pyaudio.PyAudio()
+        try:
+            capture_devices = []
+            for index in range(audio.get_device_count()):
+                info = audio.get_device_info_by_index(index)
+                if int(info.get("maxInputChannels", 0)) > 0:
+                    capture_devices.append((index, str(info.get("name", ""))))
+
+            for index, name in capture_devices:
+                if preferred and preferred in name.casefold():
+                    print(f"[MIC] Chọn thiết bị đầu vào {index}: {name}")
+                    _microphone_device_index = index
+                    return index
+        finally:
+            audio.terminate()
+
+        if attempt < 4:
+            time.sleep(1)
+
+    raise RuntimeError(f"Không tìm thấy microphone '{MICROPHONE_DEVICE_NAME}' sau 5 lần dò.")
 
 
 class Microphone:
@@ -23,8 +57,8 @@ class Microphone:
         self.last_status = None
 
         try:
-
-            with sr.Microphone(device_index=MICROPHONE_DEVICE_INDEX) as source:
+            device_index = find_microphone_device_index()
+            with sr.Microphone(device_index=device_index) as source:
 
                 audio = self.recognizer.listen(
                     source,

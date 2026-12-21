@@ -36,22 +36,6 @@
     }
     return fallback();
   }
-  let cartRefreshInFlight = false;
-  async function refreshPairedCart() {
-    if (cartRefreshInFlight) return;
-    let session;
-    try { session = JSON.parse(sessionStorage.getItem(chatSessionStorageKey) || 'null'); } catch { return; }
-    if (!session?.sessionId || !session?.sessionToken) return;
-    cartRefreshInFlight = true;
-    try {
-      const response = await apiFetch(`/api/chatbot/sessions/${encodeURIComponent(session.sessionId)}/cart`, {
-        headers: { 'X-Chat-Session-Token': session.sessionToken }
-      });
-      const data = await response.json();
-      if (response.ok && data.success && Number(data.cart?.version) > state.cartVersion) applyRemoteCart(data.cart);
-    } catch { /* Keep the cached cart visible while the backend is unreachable. */ }
-    finally { cartRefreshInFlight = false; }
-  }
   function escape(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
   function showToast(message) { const toast = document.querySelector('#toast'); toast.textContent = message; toast.classList.add('show'); clearTimeout(showToast.timer); showToast.timer = setTimeout(() => toast.classList.remove('show'), 2200); }
   function safeImage(product, cls = '') { return product.imageUrl ? `<img class="${cls}" src="${escape(product.imageUrl)}" alt="${escape(product.name)}" loading="lazy" onerror="this.style.display='none'">` : ''; }
@@ -124,6 +108,7 @@
     removeFromCart, updateQuantity, selectTable,
     showOrderSummary() { toggleCart(true); return orderSummary(); },
     openCheckout: startCheckout, prepareCheckout: prepareCheckoutDraft,
+    selectPaymentMethod(method) { const selected = String(method || '').toUpperCase(); if (!['QR','CASH'].includes(selected) || !prepareCheckoutDraft()) return false; sessionStorage.setItem('moc-checkout-pending-method', selected); return startCheckout(); },
     navigateCheckout() { location.href = '/integrated_order_chatbot/checkout.html'; },
     getState: orderSummary
   };
@@ -152,5 +137,4 @@
   document.querySelector('#open-cart').addEventListener('click', () => toggleCart(true)); document.querySelector('#close-cart').addEventListener('click', () => toggleCart(false)); scrim.addEventListener('click', () => toggleCart(false)); document.addEventListener('keydown', event => { if (event.key === 'Escape') toggleCart(false); });
   document.querySelector('#checkout').addEventListener('click', startCheckout);
   showCurrentStep(); renderCart(); window.MockBankOrderUI.ready = loadProducts();
-  setInterval(refreshPairedCart, 1800);
 })();

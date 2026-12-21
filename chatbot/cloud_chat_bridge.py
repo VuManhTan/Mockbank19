@@ -39,13 +39,16 @@ class CloudChatBridge:
             return
         print("[Chat bridge] Đang kết nối Web Order.", flush=True)
         threading.Thread(target=self._heartbeat_loop, name="mockbank-chat-heartbeat", daemon=True).start()
+        poll_delay = 2.0
         while True:
             try:
                 result = self._request("/api/chatbot/bridge/next")
                 message = result.get("message")
                 if not message:
-                    time.sleep(1.2)
+                    time.sleep(poll_delay)
+                    poll_delay = min(10.0, poll_delay * 2)
                     continue
+                poll_delay = 2.0
                 answer = None
                 transcript = None
                 action = None
@@ -78,7 +81,8 @@ class CloudChatBridge:
             except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
                 set_status("error", "chat-bridge")
                 print(f"[Chat bridge] Backend chưa sẵn sàng: {error}", flush=True)
-                time.sleep(3)
+                time.sleep(poll_delay)
+                poll_delay = min(30.0, max(3.0, poll_delay * 2))
 
     def _heartbeat_loop(self):
         while True:
@@ -87,7 +91,7 @@ class CloudChatBridge:
             except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
                 set_status("error", "chat-heartbeat")
                 print(f"[Chat bridge] Heartbeat thất bại: {error}", flush=True)
-            time.sleep(8)
+            time.sleep(20)
 
     def get_kiosk_session(self):
         result = self._request("/api/chatbot/bridge/kiosk/session")

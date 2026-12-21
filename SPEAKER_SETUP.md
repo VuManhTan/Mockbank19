@@ -30,7 +30,7 @@ In the deployed setup, Express and the Mock Bank run on Cloud Run. Cloud Run can
    npm run speaker:worker
    ```
 
-Keep the worker running as a systemd service for unattended operation. It checks Firestore every 1.5 seconds by default; set `SPEAKER_POLL_MS` to change the interval.
+Keep the worker running as a systemd service for unattended operation. It checks Firestore every 10 seconds while idle by default; set `SPEAKER_POLL_MS` to change the interval. The worker holds its device lease while it polls so it does not repeatedly write lock updates to Firestore.
 
 ## Start the Raspberry Pi programs at boot
 

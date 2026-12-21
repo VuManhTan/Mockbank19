@@ -239,7 +239,7 @@ app.post("/api/chatbot/sessions/:sessionId/audio", express.raw({ type: ["audio/w
 
 app.get("/api/chatbot/sessions/:sessionId/messages", async (req, res) => {
     try {
-        res.json({ success: true, ...await chatbotBridge.listMessages(req.params.sessionId, req.get("X-Chat-Session-Token")) });
+        res.json({ success: true, ...await chatbotBridge.listMessages(req.params.sessionId, req.get("X-Chat-Session-Token"), req.query.since) });
     } catch (error) {
         const status = error.status || 503;
         if (status >= 500) console.error("Không thể tải hội thoại chatbot:", error);

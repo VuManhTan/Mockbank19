@@ -26,7 +26,7 @@
     root.querySelectorAll('[data-method]').forEach(button => button.addEventListener('click', () => createOrder(button.dataset.method, button)));
   }
   async function createOrder(method, button) {
-    if (submitting || !validDraft(draft)) return;
+    if (submitting || !validDraft(draft)) return false;
     submitting = true; button.disabled = true; button.querySelector('strong').textContent = 'Đang ghi nhận đơn…';
     const requestId = sessionStorage.getItem('moc-order-request-id') || (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`);
     sessionStorage.setItem('moc-order-request-id', requestId);
@@ -41,10 +41,12 @@
       sessionStorage.removeItem('moc-order-request-id');
       renderOrder(data.order, method, data.qrCode, data.paymentUrl);
       startPolling();
+      return true;
     } catch (error) {
       const notice = root.querySelector('.notice');
       if (notice) notice.textContent = `${error.message}. Bạn có thể thử lại; yêu cầu sẽ không tạo đơn trùng.`;
       button.disabled = false; button.querySelector('strong').textContent = method === 'QR' ? 'Thanh toán bằng QR' : 'Thanh toán tiền mặt';
+      return false;
     } finally { submitting = false; }
   }
   function renderOrder(order, method, qrCode, paymentUrl) {
@@ -97,6 +99,13 @@
     } finally { clearingCart = false; }
   }
   function startPolling() { clearInterval(poll); poll = setInterval(refreshOrder, 4000); }
+  function selectPaymentMethod(method) {
+    const normalized = String(method || '').toUpperCase();
+    if (!['QR', 'CASH'].includes(normalized)) return false;
+    const button = root.querySelector(`[data-method="${normalized}"]`);
+    if (!button || button.disabled) return false;
+    return createOrder(normalized, button);
+  }
   function applyRemoteCart(cart) {
     if (!cart || !Array.isArray(cart.items)) return;
     draft = {
@@ -113,7 +122,7 @@
     applyRemoteCart,
     showMenu: returnToMenu,
     showTableSelection: () => { location.href = '/integrated_order_chatbot/?selectTable=1'; return true; },
-    openCart: returnToMenu,
+    openCart: () => true,
     closeCart: () => true,
     searchProducts: () => { returnToMenu(); return []; },
     scrollToProduct: () => returnToMenu(),
@@ -121,6 +130,7 @@
     openProductDetails: () => returnToMenu(),
     showOrderSummary: () => ({ tableId: draft?.tableId || '', items: draft?.items || [] }),
     prepareCheckout: () => true,
+    selectPaymentMethod,
     navigateCheckout: () => {}
   };
   document.querySelector('.back-link').addEventListener('click', async event => {
@@ -142,5 +152,12 @@
     }
   });
   if (savedOrder?.order?.orderId) { renderOrder(savedOrder.order, savedOrder.paymentMethod || savedOrder.order.paymentMethod, savedOrder.qrCode, savedOrder.paymentUrl); refreshOrder(); startPolling(); }
-  else renderChoice();
+  else {
+    renderChoice();
+    const pendingPaymentMethod = sessionStorage.getItem('moc-checkout-pending-method');
+    sessionStorage.removeItem('moc-checkout-pending-method');
+    if (['QR', 'CASH'].includes(String(pendingPaymentMethod || '').toUpperCase())) {
+      setTimeout(() => selectPaymentMethod(pendingPaymentMethod), 0);
+    }
+  }
 })();

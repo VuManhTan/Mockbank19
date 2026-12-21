@@ -11,7 +11,7 @@ const workerId = `${process.env.HOSTNAME || "raspberry-pi"}-${crypto.randomBytes
 const script = path.resolve(__dirname, "..", "scripts", "speak.py");
 const python = process.env.PYTHON_COMMAND || (process.platform === "win32" ? "python" : "python3");
 const audioLockFile = process.env.SPEAKER_DEVICE_LOCK_FILE || "/tmp/mockbank-audio-device.lock";
-const pollDelayMs = Math.max(500, Number(process.env.SPEAKER_POLL_MS) || 1500);
+const pollDelayMs = Math.max(1_000, Number(process.env.SPEAKER_POLL_MS) || 10_000);
 const maxAttempts = 5;
 let stopping = false;
 let heartbeatInFlight = false;
@@ -41,10 +41,9 @@ function timestamp(value) {
 }
 
 async function claimNext() {
-    const [pending, processing] = await Promise.all([
-        notifications.where("status", "==", "PENDING").limit(25).get(),
-        notifications.where("status", "==", "PROCESSING").limit(25).get()
-    ]);
+    const queue = await notifications.where("status", "in", ["PENDING", "PROCESSING"]).limit(50).get();
+    const pending = { docs: queue.docs.filter(doc => doc.get("status") === "PENDING") };
+    const processing = { docs: queue.docs.filter(doc => doc.get("status") === "PROCESSING") };
     const now = Date.now();
     const jobs = [...pending.docs, ...processing.docs];
     const hasWaitingTransaction = jobs.some(doc => doc.get("type") !== "CHATBOT" && ["PENDING", "PROCESSING"].includes(doc.get("status")));
@@ -295,15 +294,24 @@ function markSpeechStarted(job, startedAtMs = Date.now()) {
 async function run() {
     console.log(`[Speaker] Worker ${workerId} đang chạy; Python: ${python}`);
     await recordHeartbeat();
-    const heartbeatTimer = setInterval(recordHeartbeat, 5000);
-    while (!stopping) {
+    const heartbeatTimer = setInterval(recordHeartbeat, 30_000);
+    let locked = false;
+    while (!stopping && !locked) {
         try {
-            const locked = await acquireDeviceLock();
-            if (!locked) {
-                await new Promise(resolve => setTimeout(resolve, pollDelayMs));
-                continue;
-            }
-            const renewalTimer = setInterval(() => renewDeviceLock().catch(error => console.error("[Speaker] Không gia hạn được khóa loa:", error.message)), 20_000);
+            locked = await acquireDeviceLock();
+        } catch (error) {
+            console.error("[Speaker] Không lấy được khóa loa:", error.message);
+        }
+        if (!locked) await new Promise(resolve => setTimeout(resolve, pollDelayMs));
+    }
+    if (!locked) {
+        clearInterval(heartbeatTimer);
+        return;
+    }
+
+    const renewalTimer = setInterval(() => renewDeviceLock().catch(error => console.error("[Speaker] Không gia hạn được khóa loa:", error.message)), 20_000);
+    try {
+        while (!stopping) {
             try {
                 const job = await claimNext();
                 if (!job) {
@@ -334,17 +342,17 @@ async function run() {
                     await finish(job, error.code === "CHATBOT_CANCELLED" ? "CANCELLED" : "FAILED", error);
                     console.error(`[Speaker] Phát thông báo thất bại (${job.attempts}/${maxAttempts}):`, error.message);
                 }
-            } finally {
-                clearInterval(renewalTimer);
-                await releaseDeviceLock();
+            } catch (error) {
+                notifyLed("error", "worker-loop");
+                console.error("[Speaker] Lỗi xử lý hàng đợi:", error.message);
+                await new Promise(resolve => setTimeout(resolve, pollDelayMs));
             }
-        } catch (error) {
-            notifyLed("error", "worker-loop");
-            console.error("[Speaker] Lỗi xử lý hàng đợi:", error.message);
-            await new Promise(resolve => setTimeout(resolve, pollDelayMs));
         }
+    } finally {
+        clearInterval(renewalTimer);
+        await releaseDeviceLock();
+        clearInterval(heartbeatTimer);
     }
-    clearInterval(heartbeatTimer);
 }
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
