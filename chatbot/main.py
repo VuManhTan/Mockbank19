@@ -8,6 +8,7 @@ import sys
 from collections import OrderedDict
 
 from ai.chatbot import ChatBot
+from admin_mode import AdminApiError, AdminModeClient, AdminResponder
 from audio.microphone import Microphone
 from audio.speaker import Speaker
 from audio.wake_word import WakeWord
@@ -63,6 +64,9 @@ def handle_web_chat(message):
             chatbot.reset()
             state["history_version"] = history_version
         print("[WEB USER]:", message.get("text", ""), flush=True)
+        if AdminModeClient.is_admin_data_question(message.get("text", "")):
+            answer = "Chức năng này chỉ khả dụng trong chế độ quản trị."
+            return {"answer": answer, "action": None, "actions": []}
         chatbot.observe_ui_action_results(message.get("actionContext", []))
         answer = chatbot.ask(str(message.get("text", "")), request_id=message.get("requestId"))
         print("[GOKKU WEB]:", answer, flush=True)
@@ -108,6 +112,9 @@ def main():
         order_manager = local_order_manager
         chatbot = local_chatbot
         active_kiosk_session = None
+        # Admin Mode is process-local and always starts disabled.
+        admin_client = None
+        admin_responder = None
         microphone = Microphone()
         cloud_bridge = CloudChatBridge(handle_web_chat, handle_web_audio)
         threading.Thread(target=cloud_bridge.run, name="mockbank-chat-bridge", daemon=True).start()
@@ -185,6 +192,45 @@ def main():
 
                 normalized_question = question.lower().strip()
 
+                if admin_client and AdminModeClient.is_logout_phrase(question):
+                    try:
+                        admin_client.logout()
+                    except AdminApiError:
+                        pass
+                    admin_client = None
+                    if admin_responder:
+                        admin_responder.reset()
+                    admin_responder = None
+                    print("[MODE] Trở về USER MODE.", flush=True)
+                    speaker.speak("Đã thoát chế độ quản trị. Chatbot trở về chế độ người dùng.")
+                    continue
+
+                # The spoken phrase is only a request to authenticate. It is
+                # never sent to the LLM or treated as proof of admin identity.
+                if AdminModeClient.is_activation_phrase(question):
+                    if admin_client:
+                        try:
+                            admin_client.logout()
+                        except AdminApiError:
+                            pass
+                    admin_client = None
+                    if admin_responder:
+                        admin_responder.reset()
+                    admin_responder = None
+                    client = AdminModeClient()
+                    try:
+                        client.activate()
+                        responder = AdminResponder()
+                        admin_client = client
+                        admin_responder = responder
+                        print("[MODE] Backend đã xác thực, chuyển sang ADMIN MODE.", flush=True)
+                        speaker.speak("Đã kích hoạt chế độ quản trị. Xin chào quản trị viên.")
+                    except AdminApiError:
+                        client.token = None
+                        print("[MODE] Backend từ chối kích hoạt Admin Mode.", flush=True)
+                        speaker.speak("Không thể xác thực quyền quản trị.")
+                    continue
+
                 # Go back to wake-word listening without stopping the service.
                 if wake_word.is_sleep_command(question):
                     print("\n[Gokku] Người dùng yêu cầu chuyển sang trạng thái ngủ.")
@@ -192,6 +238,31 @@ def main():
                     if not active_kiosk_session:
                         local_chatbot.reset()
                     break
+
+                # Admin reports are fetched from authenticated backend APIs.
+                # The LLM only phrases a report; it cannot access admin APIs.
+                if admin_client:
+                    try:
+                        intent = admin_responder.classify(question)
+                        report = admin_client.query(question, intent)
+                        answer = admin_responder.answer(question, report)
+                    except AdminApiError as error:
+                        if error.status == 401:
+                            admin_client = None
+                            if admin_responder:
+                                admin_responder.reset()
+                            admin_responder = None
+                            answer = "Phiên quản trị đã hết hạn. Chatbot trở về chế độ người dùng."
+                            print("[MODE] Admin session expired; returned to USER MODE.", flush=True)
+                        else:
+                            answer = "Hiện không thể đọc dữ liệu quản trị từ máy chủ."
+                    print("\n[GOKKU ADMIN]:", answer)
+                    speaker.speak(answer)
+                    continue
+
+                if AdminModeClient.is_admin_data_question(question):
+                    speaker.speak("Chức năng này chỉ khả dụng trong chế độ quản trị.")
+                    continue
 
                 # Người dùng muốn kết thúc
                 if any(command in normalized_question for command in EXIT_COMMANDS):

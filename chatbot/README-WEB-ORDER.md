@@ -14,6 +14,23 @@ The Web Order browser captures a short WAV clip. The Pi uses `Microphone.transcr
 
 The local wake-word assistant in `main.py` keeps its original `audio.speaker.Speaker` path and does not wait on the Web bridge for its prompts. Local playback and Speaker Worker playback share `/tmp/mockbank-audio-device.lock` (`flock`) so they do not use the Pi output device at the same time.
 
+## Voice Admin Mode
+
+Admin Mode is off when the Pi starts. After the existing wake-word/STT flow recognizes the exact phrase `Tôi là admin` (or one of its explicit variants), the Pi asks the backend to create a read-only admin session. The request uses the existing `CHATBOT_BRIDGE_SECRET`; the backend checks the existing `ADMIN_USERNAME` and `ADMIN_PASSWORD` configuration internally. The password is not copied to the Pi, spoken, logged, or sent to the LLM.
+
+Enable the feature in the backend runtime only after considering who can speak near the kiosk:
+
+- `CHATBOT_ADMIN_VOICE_ENABLED=true` (opt-in; disabled otherwise)
+- `ADMIN_USERNAME` (existing Web Admin setting; defaults to `admin`)
+- `ADMIN_PASSWORD` (existing Web Admin secret)
+- `CHATBOT_BRIDGE_SECRET` (same generated secret on the backend and Pi)
+
+The Pi already needs `WEB_ORDER_API_URL`, `CHATBOT_BRIDGE_SECRET`, `OPENAI_API_KEY`, and `OPENAI_MODEL` for the current bridge/chatbot. No admin password or admin token is added to `.env` or source control. Admin tokens are held in RAM only, are checked by the backend on each report request, and expire after five minutes idle by default. Set backend `CHATBOT_ADMIN_IDLE_TTL_MS` to adjust the idle window (minimum 60 seconds). Restarting the backend invalidates all voice admin sessions.
+
+Voice admin reports are read-only and are computed from Firestore collections `orders`, `products`, `bankTransactions`, and `bankOrderSettlements`. Revenue counts paid orders and excludes cancelled/refunded orders; bank transaction pairs are grouped by `transferId` to avoid counting both sides of a transfer. Product inventory is reported only if a stock field is actually stored. The backend supplies the report and the LLM only phrases that report; the admin LLM has no tools or credentials. In User Mode, the Pi blocks recognized private business-metric questions before they reach the LLM and does not call admin endpoints.
+
+The bridge secret identifies the trusted Raspberry Pi, not the person speaking near it. Since wake phrase recognition is not speaker authentication, anyone with physical access to the kiosk can attempt to activate voice admin when the backend opt-in is enabled. For a public kiosk, add a physical admin enable control or speaker verification before enabling this feature.
+
 ## Counter kiosk
 
 Open `https://<web-order-host>/integrated_order_chatbot/` on the fixed counter screen. That page creates the active kiosk session automatically. The Pi terminal uses the same session and conversation; the kiosk updates its transcript, UI actions, and cart while the chatbot overlay is open or closed.

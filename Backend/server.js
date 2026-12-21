@@ -12,6 +12,7 @@ const os = require("os");
 const crypto = require("crypto");
 const { issueToken, verifyToken } = require("./auth-tokens");
 const chatbotBridge = require("./chatbot-bridge");
+const chatbotAdmin = require("./chatbot-admin");
 
 
 // ==========================================
@@ -81,6 +82,7 @@ const {
 
 const app = express();
 app.set("trust proxy", 1);
+const voiceAdminLoginAttempts = new Map();
 
 const PORT = Number(process.env.PORT) || 4000;
 
@@ -480,6 +482,75 @@ app.post("/api/admin/login", async (req, res) => {
         res.status(503).json({ success: false, message: error.message });
     }
 });
+
+function requireVoiceAdminDevice(req, res, next) {
+    try {
+        chatbotBridge.requireBridgeSecret(req.get("X-Chatbot-Bridge-Key"));
+        next();
+    } catch (error) {
+        res.status(error.status || 401).json({ success: false, message: "Thiết bị chatbot chưa được xác thực." });
+    }
+}
+
+function limitVoiceAdminActivation(req, res, next) {
+    const now = Date.now();
+    const key = String(req.ip || req.socket.remoteAddress || "unknown");
+    for (const [ip, state] of voiceAdminLoginAttempts) {
+        if (now - state.startedAt >= 15 * 60 * 1000) voiceAdminLoginAttempts.delete(ip);
+    }
+    const state = voiceAdminLoginAttempts.get(key);
+    if (state && state.count >= 5 && now - state.startedAt < 15 * 60 * 1000) {
+        return res.status(429).json({ success: false, message: "Đã yêu cầu kích hoạt quá nhiều lần." });
+    }
+    voiceAdminLoginAttempts.set(key, {
+        startedAt: state && now - state.startedAt < 15 * 60 * 1000 ? state.startedAt : now,
+        count: state && now - state.startedAt < 15 * 60 * 1000 ? state.count + 1 : 1,
+    });
+    next();
+}
+
+function requireVoiceAdminSession(req, res, next) {
+    const match = /^Bearer\s+(.+)$/i.exec(req.get("Authorization") || "");
+    const session = match ? chatbotAdmin.verifyDeviceSession(match[1]) : null;
+    if (!session) {
+        return res.status(401).json({ success: false, code: "ADMIN_SESSION_EXPIRED", message: "Phiên quản trị đã hết hạn hoặc không hợp lệ." });
+    }
+    req.voiceAdminToken = match[1];
+    req.voiceAdminSession = session;
+    next();
+}
+
+app.post("/api/chatbot/admin/session", requireVoiceAdminDevice, limitVoiceAdminActivation, (req, res) => {
+    if (process.env.CHATBOT_ADMIN_VOICE_ENABLED !== "true") {
+        return res.status(403).json({ success: false, message: "Chế độ quản trị bằng giọng nói chưa được bật." });
+    }
+    try {
+        const session = chatbotAdmin.createDeviceSession();
+        voiceAdminLoginAttempts.delete(String(req.ip || req.socket.remoteAddress || "unknown"));
+        res.json({ success: true, ...session });
+    } catch (error) {
+        res.status(503).json({ success: false, message: "Thông tin xác thực Web Admin chưa được cấu hình." });
+    }
+});
+
+app.post("/api/chatbot/admin/query", requireVoiceAdminSession, async (req, res) => {
+    try {
+        const question = String(req.body?.question || "").slice(0, 1000);
+        if (!question) return res.status(400).json({ success: false, message: "Chưa có câu hỏi quản trị." });
+        const intent = String(req.body?.intent || "").slice(0, 80);
+        const report = await chatbotAdmin.queryAdminReport(question, req.voiceAdminSession, intent);
+        res.json({ success: true, report });
+    } catch (error) {
+        console.error("Không thể tạo báo cáo chatbot admin:", error);
+        res.status(503).json({ success: false, message: "Không thể đọc dữ liệu quản trị lúc này." });
+    }
+});
+
+app.post("/api/chatbot/admin/logout", requireVoiceAdminSession, (req, res) => {
+    chatbotAdmin.revokeDeviceSession(req.voiceAdminToken);
+    res.json({ success: true });
+});
+
 app.get("/api/admin/me", requireAdminApi, (req, res) => res.json({ success: true, username: req.auth.data }));
 app.post("/api/admin/logout", (_req, res) => res.json({ success: true }));
 app.get("/api/admin/payment-settings", requireAdminApi, async (_req, res) => {
