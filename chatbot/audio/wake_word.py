@@ -2,6 +2,8 @@
 import re
 import unicodedata
 
+from iot.led_status import set_status
+
 
 class WakeWord:
 
@@ -10,22 +12,15 @@ class WakeWord:
     # here, without rewriting the user's normal conversation text.
     WAKE_PHRASES = (
         "alo alo",
-        "gokku oi",
-        "goku oi",
-        "google oi",
-        "ngoc cu oi",
-        "goc cu oi",
-        "alo alo 1 2 3",
-        "alo alo mot hai ba",
+        "Gokku ơi",
+        "Ngóc Cừ ơi",
+
     )
     SLEEP_PHRASES = (
         "ngu di",
         "ngu nhe",
         "ngu nha",
-        "hay ngu",
         "ve trang thai ngu",
-        "cho danh thuc",
-        "cho goi wake word",
         "doi danh thuc",
     )
 
@@ -47,6 +42,7 @@ class WakeWord:
 
     def wait_for_wake_word(self):
 
+        set_status("ready", "wake-word")
         print("\n[Gokku] Đang ngủ...")
         print("[Gokku] Hãy nói 'alo alo' hoặc 'Gokku ơi' để gọi tôi.")
 
@@ -67,5 +63,6 @@ class WakeWord:
                 if phrase in text:
 
                     print("[Gokku] Đã phát hiện Wake Word!")
+                    set_status("active", "wake-word")
 
                     return True

@@ -83,6 +83,21 @@
   function productById(productId) { return state.products.find(item => String(item.id) === String(productId) && item.active !== false) || null; }
   function showMenu() { menuView.hidden = false; tableSelection.hidden = true; menuView.scrollIntoView({ behavior: 'smooth', block: 'start' }); return true; }
   function showTableSelection() { tableSelection.hidden = false; menuView.hidden = true; window.scrollTo({ top: 0, behavior: 'smooth' }); return true; }
+  function applyAssistantTableSelection(tableId) {
+    const id = String(tableId || '');
+    if (!/^0[1-4]$/.test(id)) return false;
+    requireTableSelection = false;
+    state.tableId = id;
+    sessionStorage.setItem('moc-table', id);
+    const url = new URL(location.href);
+    if (url.searchParams.has('selectTable')) {
+      url.searchParams.delete('selectTable');
+      history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+    showCurrentStep();
+    showMenu();
+    return true;
+  }
   function searchProducts(keyword) { state.searchTerm = String(keyword || '').trim().slice(0, 100); state.filter = 'all'; document.querySelector('.filter.active')?.classList.remove('active'); document.querySelector('.filter[data-filter="all"]')?.classList.add('active'); showMenu(); renderProducts(); return state.products.filter(item => ['rice','food','noodles','drinks'].includes(item.category) && normalize(item.name).includes(normalize(state.searchTerm))); }
   function scrollToProduct(productId) { showMenu(); const card = grid.querySelector(`[data-product-id="${CSS.escape(String(productId))}"]`); if (!card) return false; card.scrollIntoView({ behavior: 'smooth', block: 'center' }); return true; }
   function highlightProduct(productId) { const card = grid.querySelector(`[data-product-id="${CSS.escape(String(productId))}"]`); if (!card) return false; card.classList.add('voice-highlight'); clearTimeout(card.highlightTimer); card.highlightTimer = setTimeout(() => card.classList.remove('voice-highlight'), 2400); return true; }
@@ -105,7 +120,7 @@
     showMenu, showTableSelection, openCart: () => toggleCart(true), closeCart: () => toggleCart(false), searchProducts, applyRemoteCart, bootstrapCart,
     scrollToProduct, highlightProduct, openProductDetails,
     addToCart(productId, quantity, note) { if (!state.tableId) return false; const product = productById(productId); return product ? addProduct(product, quantity, note) : false; },
-    removeFromCart, updateQuantity, selectTable,
+    removeFromCart, updateQuantity, selectTable, applyAssistantTableSelection,
     showOrderSummary() { toggleCart(true); return orderSummary(); },
     openCheckout: startCheckout, prepareCheckout: prepareCheckoutDraft,
     selectPaymentMethod(method) { const selected = String(method || '').toUpperCase(); if (!['QR','CASH'].includes(selected) || !prepareCheckoutDraft()) return false; sessionStorage.setItem('moc-checkout-pending-method', selected); return startCheckout(); },

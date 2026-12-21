@@ -189,7 +189,6 @@ function play(message, job, onPlaybackStarted = () => {}, onSpeechStarted = () =
                 error.code = "CHATBOT_CANCELLED";
                 reject(error);
             } else if (code === 0) {
-                notifyLed("ready", job.notificationId);
                 resolve();
             }
             else {

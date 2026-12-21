@@ -2,12 +2,16 @@
 """Reconnect to the ESP32 A2DP speaker and select it as the default sink."""
 
 import re
+import json
+import socket
 import subprocess
 import time
 
 
 DEVICE_NAME = "MockBank Speaker"
 RETRY_SECONDS = 10
+LED_STATUS_HOST = "127.0.0.1"
+LED_STATUS_PORT = 45454
 
 
 def run(*args, timeout=20):
@@ -16,6 +20,12 @@ def run(*args, timeout=20):
         return result.returncode, result.stdout.strip(), result.stderr.strip()
     except (OSError, subprocess.TimeoutExpired) as error:
         return 1, "", str(error)
+
+
+def notify_led(state):
+    packet = json.dumps({"state": state, "source": "bluetooth-audio"}).encode("utf-8")
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.sendto(packet, (LED_STATUS_HOST, LED_STATUS_PORT))
 
 
 def find_device():
@@ -46,12 +56,14 @@ def set_default_sink():
             break
         if not in_sinks:
             continue
-        match = re.match(r"\s*\*?\s*(\d+)\.\s+(.+)$", line)
+        match = re.search(r"\s*(\*)?\s*(\d+)\.\s+(.+)$", line)
         if match and (
-            DEVICE_NAME.lower() in match.group(2).lower()
-            or "bluez_output" in match.group(2).lower()
+            DEVICE_NAME.lower() in match.group(3).lower()
+            or "bluez_output" in match.group(3).lower()
         ):
-            code, _, error = run("wpctl", "set-default", match.group(1))
+            if match.group(1):
+                return True
+            code, _, error = run("wpctl", "set-default", match.group(2))
             if code == 0:
                 print(f"[Bluetooth] Đã chọn {DEVICE_NAME} làm đầu ra âm thanh.", flush=True)
                 return True
@@ -73,13 +85,25 @@ def main():
     last_message = None
 
     while True:
+        # PipeWire may already have the connected A2DP sink even when
+        # bluetoothctl does not list it under the expected display name.
+        if set_default_sink():
+            notify_led("bluetooth-ready")
+            last_message = None
+            time.sleep(RETRY_SECONDS)
+            continue
+
         address = find_device()
         if address:
             if not is_connected(address):
                 run("bluetoothctl", "pair", address, timeout=30)
                 run("bluetoothctl", "trust", address)
                 run("bluetoothctl", "connect", address, timeout=30)
-            if is_connected(address) and set_default_sink():
+            connected = is_connected(address) and set_default_sink()
+            if connected:
+                # Repeat the event so it is not lost if the UART controller
+                # was still starting when Bluetooth connected.
+                notify_led("bluetooth-ready")
                 last_message = None
                 time.sleep(RETRY_SECONDS)
                 continue
@@ -87,6 +111,7 @@ def main():
         else:
             message = f"chưa tìm thấy {DEVICE_NAME}; sẽ quét và thử lại"
 
+        notify_led("bluetooth-lost")
         if message != last_message:
             print(f"[Bluetooth] {message}", flush=True)
             last_message = message

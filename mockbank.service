@@ -11,6 +11,7 @@ SupplementaryGroups=audio dialout
 WorkingDirectory=/home/pi/MockBank
 Environment=PYTHONUNBUFFERED=1
 Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
 Environment=PULSE_SERVER=unix:/run/user/1000/pulse/native
 Environment=WAYLAND_DISPLAY=wayland-0
 Environment=DISPLAY=:0

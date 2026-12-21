@@ -52,7 +52,13 @@
       case 'OPEN_PRODUCT_DETAILS': return { success: ui.openProductDetails(action.productId), message: 'Product details opened.' };
       // Cart mutations are committed by OrderManager to the session cart before
       // this response arrives. Polling applies that canonical snapshot above.
-      case 'ADD_TO_CART': case 'REMOVE_FROM_CART': case 'UPDATE_QUANTITY': case 'SELECT_TABLE': return { success: true, message: 'Session cart already synchronized.' };
+      case 'ADD_TO_CART': case 'REMOVE_FROM_CART': case 'UPDATE_QUANTITY': return { success: true, message: 'Session cart already synchronized.' };
+      case 'SELECT_TABLE': return {
+        success: ui.applyAssistantTableSelection
+          ? ui.applyAssistantTableSelection(action.tableId)
+          : true,
+        message: 'Selected table shown.'
+      };
       case 'SHOW_ORDER_SUMMARY': return { success: true, summary: ui.showOrderSummary() };
       case 'OPEN_CHECKOUT': return { success: ui.prepareCheckout(), message: 'Checkout prepared.' };
       case 'SELECT_PAYMENT_METHOD': return { success: ui.selectPaymentMethod(action.paymentMethod), message: 'Payment method selected.' };

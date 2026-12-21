@@ -102,7 +102,6 @@ def main():
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
-        set_status("ready", "chatbot-startup")
     except Exception as error:
         print(f"[LED] Không khởi động được bộ điều khiển đèn: {error}", flush=True)
 

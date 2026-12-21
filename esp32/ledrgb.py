@@ -27,10 +27,10 @@ POWER_PORT = 45456
 LOCK_PATH = "/tmp/mockbank-rgb-controller.lock"
 
 COLORS = {
-    "ready": (0, 255, 0),       # system active
-    "transaction": (0, 0, 255), # speaker worker transaction speech
-    "chatbot": (255, 0, 128),   # chatbot speech
-    "error": (255, 0, 0),       # error
+    "ready": (0, 255, 0),       # waiting for the wake word
+    "transaction": (0, 0, 255), # transaction notification playback
+    "chatbot": (255, 0, 128),   # chatbot conversation or speech
+    "error": (255, 0, 0),       # startup, Bluetooth, or runtime error
 }
 
 
@@ -55,6 +55,9 @@ def serve():
         active = {}
         current_color = None
         error_latched = False
+        bluetooth_ready = False
+        wake_listening = False
+        conversation_active = False
 
         def route_uart_line(raw_line):
             command = raw_line.decode("ascii", errors="replace").strip()
@@ -69,14 +72,18 @@ def serve():
 
         def update_led():
             nonlocal current_color
-            if error_latched:
+            if error_latched or not bluetooth_ready:
                 color = COLORS["error"]
-            elif "transaction" in active:
+            elif "transaction" in active.values():
                 color = COLORS["transaction"]
-            elif "chatbot" in active:
+            elif "chatbot" in active.values():
                 color = COLORS["chatbot"]
-            else:
+            elif conversation_active:
+                color = COLORS["chatbot"]
+            elif wake_listening:
                 color = COLORS["ready"]
+            else:
+                color = COLORS["error"]
             if color == current_color:
                 return
             uart.write(f"LED,{color[0]},{color[1]},{color[2]}\n".encode("ascii"))
@@ -104,7 +111,21 @@ def serve():
                 state = event.get("state")
                 source = event.get("source", "default")
                 if state in ("transaction", "chatbot"):
+                    # A new successful playback is a recovery signal. Clear a
+                    # previously latched error so its activity color can show.
+                    error_latched = False
                     active[source] = state
+                elif state == "bluetooth-ready":
+                    bluetooth_ready = True
+                    print("[LED] Bluetooth speaker ready.", flush=True)
+                elif state == "bluetooth-lost":
+                    bluetooth_ready = False
+                    active.clear()
+                    print("[LED] Bluetooth speaker disconnected.", flush=True)
+                elif state == "active":
+                    error_latched = False
+                    wake_listening = False
+                    conversation_active = True
                 elif state == "end":
                     active.pop(source, None)
                 elif state == "error":
@@ -113,7 +134,8 @@ def serve():
                     print(f"[LED] Error reported by {source}", flush=True)
                 elif state == "ready":
                     error_latched = False
-                    active.clear()
+                    wake_listening = True
+                    conversation_active = False
                 else:
                     continue
                 update_led()
