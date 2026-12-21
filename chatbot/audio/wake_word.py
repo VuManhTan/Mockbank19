@@ -18,6 +18,16 @@ class WakeWord:
         "alo alo 1 2 3",
         "alo alo mot hai ba",
     )
+    SLEEP_PHRASES = (
+        "ngu di",
+        "ngu nhe",
+        "ngu nha",
+        "hay ngu",
+        "ve trang thai ngu",
+        "cho danh thuc",
+        "cho goi wake word",
+        "doi danh thuc",
+    )
 
     @staticmethod
     def _normalize(text):
@@ -28,6 +38,11 @@ class WakeWord:
     def __init__(self, microphone):
 
         self.microphone = microphone
+
+    @classmethod
+    def is_sleep_command(cls, text):
+        normalized = cls._normalize(text)
+        return any(phrase in normalized for phrase in cls.SLEEP_PHRASES)
 
     def wait_for_wake_word(self):
 

@@ -23,17 +23,6 @@ EXIT_COMMANDS = [
     "dừng lại"
 ]
 
-SLEEP_COMMANDS = [
-    "ngủ đi",
-    "ngủ nhé",
-    "ngủ nha",
-    "hãy ngủ",
-    "về trạng thái ngủ",
-    "chờ đánh thức",
-    "chờ gọi wake word",
-    "đợi đánh thức",
-]
-
 INACTIVITY_TIMEOUT = 30
 web_sessions = OrderedDict()
 web_sessions_lock = threading.Lock()
@@ -197,7 +186,7 @@ def main():
                 normalized_question = question.lower().strip()
 
                 # Go back to wake-word listening without stopping the service.
-                if any(command in normalized_question for command in SLEEP_COMMANDS):
+                if wake_word.is_sleep_command(question):
                     print("\n[Gokku] Người dùng yêu cầu chuyển sang trạng thái ngủ.")
                     speaker.speak("Được, tôi sẽ ngủ. Khi cần, hãy gọi Gokku nhé.")
                     if not active_kiosk_session:
