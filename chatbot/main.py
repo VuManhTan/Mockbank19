@@ -275,11 +275,23 @@ def main():
                             print("[ORDER] Link thanh toán:", action["paymentUrl"])
 
                     elif chatbot.last_action["type"] == "checkout":
+                        if chatbot.last_action.get("paymentMethod"):
+                            print(
+                                "[VOICE] Đã chọn phương thức thanh toán; "
+                                "tiếp tục nghe hội thoại. Sau 30 giây im lặng "
+                                "sẽ quay về chờ wake word.",
+                                flush=True,
+                            )
+                            # Keep the active conversation and kiosk context.
+                            # The next iteration listens again; only the normal
+                            # 30-second inactivity branch returns to wake-word sleep.
+                            continue
+
                         print("\n[CHECKOUT] Giỏ hàng đã sẵn sàng.")
                         print("[CHECKOUT] Tổng tiền:",
-                                chatbot.last_action["total"])
+                                chatbot.last_action.get("total", "không rõ"))
                         print("[CHECKOUT] Items:",
-                                chatbot.last_action["items"])
+                                chatbot.last_action.get("items", []))
 
                 # Quay lại đầu vòng ACTIVE
                 # Người dùng có thể tiếp tục order

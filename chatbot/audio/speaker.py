@@ -1,5 +1,6 @@
 
 import os
+import re
 import tempfile
 import fcntl
 from datetime import datetime
@@ -9,6 +10,77 @@ import pygame
 
 from gtts import gTTS
 from iot.led_status import set_status
+
+
+_ONES = ("không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín")
+
+
+def _read_three_digits(number, full=False):
+    hundreds, remainder = divmod(number, 100)
+    tens, ones = divmod(remainder, 10)
+    words = []
+
+    if hundreds or full:
+        words.extend((_ONES[hundreds], "trăm"))
+
+    if tens > 1:
+        words.extend((_ONES[tens], "mươi"))
+        if ones == 1:
+            words.append("mốt")
+        elif ones == 4:
+            words.append("tư")
+        elif ones == 5:
+            words.append("lăm")
+        elif ones:
+            words.append(_ONES[ones])
+    elif tens == 1:
+        words.append("mười")
+        if ones:
+            words.append("lăm" if ones == 5 else _ONES[ones])
+    elif ones:
+        if hundreds or full:
+            words.append("lẻ")
+        words.append(_ONES[ones])
+
+    return " ".join(words)
+
+
+def number_to_vietnamese_words(number):
+    number = int(number)
+    if number == 0:
+        return "không"
+    if number < 0:
+        return "âm " + number_to_vietnamese_words(-number)
+
+    groups = []
+    while number:
+        groups.append(number % 1000)
+        number //= 1000
+    scales = ("", "nghìn", "triệu", "tỷ", "nghìn tỷ", "triệu tỷ")
+    parts = []
+    for index in range(len(groups) - 1, -1, -1):
+        group = groups[index]
+        if not group:
+            continue
+        parts.append(_read_three_digits(group, full=bool(parts) and group < 100))
+        if index < len(scales) and scales[index]:
+            parts.append(scales[index])
+    return " ".join(parts)
+
+
+def make_currency_spoken(text):
+    # Read formatted VND amounts as words so TTS doesn't pronounce separators
+    # as decimal points (for example, "85.000" -> "tám mươi lăm nghìn đồng").
+    currency_amount = re.compile(
+        r"(?<!\w)(\d{1,3}(?:[.,\s]\d{3})+|\d+)\s*(?:₫|VND|đồng)(?!\w)",
+        re.IGNORECASE,
+    )
+
+    def replace(match):
+        amount = int(re.sub(r"\D", "", match.group(1)))
+        return f"{number_to_vietnamese_words(amount)} đồng"
+
+    return currency_amount.sub(replace, str(text))
 
 
 class Speaker:
@@ -81,6 +153,8 @@ class Speaker:
 
         if not text:
             return
+
+        text = make_currency_spoken(text)
 
         filename = None
 
