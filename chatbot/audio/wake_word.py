@@ -31,7 +31,8 @@ class WakeWord:
 
     @staticmethod
     def _normalize(text):
-        text = unicodedata.normalize("NFD", text.lower())
+        text = text.lower().replace("đ", "d")
+        text = unicodedata.normalize("NFD", text)
         text = "".join(char for char in text if unicodedata.category(char) != "Mn")
         return re.sub(r"[^a-z0-9]+", " ", text).strip()
 
